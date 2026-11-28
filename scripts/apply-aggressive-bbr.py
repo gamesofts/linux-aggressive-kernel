@@ -278,6 +278,12 @@ static bool bbr_has_standing_queue(const struct sock *sk)
 \t       (u64)bbr->min_rtt_us + (bbr->min_rtt_us >> 3);
 }
 
+static bool bbr_bw_recently_grew(const struct bbr *bbr)
+{
+\treturn bbr->bw.s[0].v > 0 &&
+\t       (u32)(bbr->rtt_cnt - bbr->bw.s[0].t) <= 1U;
+}
+
 static bool bbr_pixie_rtt_emergency(const struct sock *sk)
 {
 \tconst struct tcp_sock *tp = tcp_sk(sk);
@@ -827,21 +833,28 @@ old_cycle_phase = '''\tif (bbr->pacing_gain > BBR_UNIT)
 '''
 new_cycle_phase = '''\tif (bbr->pacing_gain > BBR_UNIT) {
 \t\tu32 elapsed_us;
+\t\tbool probe_timed_out;
 
 \t\tif (bbr->pixie_cooldown)
 \t\t\treturn is_full_length;
 \t\telapsed_us = tcp_stamp_us_delta(tp->delivered_mstamp,
 \t\t\t\t\t\tbbr->cycle_mstamp);
-\t\t/* Bound Probe to at most 1.5 * min_rtt (or exit on app-limited) so
-\t\t * rwnd- or HTTP/2-window-capped flows cannot deadlock in Probe
-\t\t * until they provoke burst packet loss.
+\t\t/* Allow Probe to persist while bw is actively ramping up so
+\t\t * reused ProbeBW connections reach full speed quickly; once bw
+\t\t * plateaus for >= 2 RTTs, exit at 1.5 * min_rtt (or after a
+\t\t * hard 8 * min_rtt ceiling) so rwnd-/H2-capped flows never
+\t\t * deadlock in Probe until forcing burst loss.
 \t\t */
+\t\tprobe_timed_out =
+\t\t\t(bbr->min_rtt_us <= (U32_MAX >> 3) &&
+\t\t\t elapsed_us >= (bbr->min_rtt_us << 3)) ||
+\t\t\t(!bbr_bw_recently_grew(bbr) &&
+\t\t\t bbr->min_rtt_us <= (U32_MAX >> 1) &&
+\t\t\t elapsed_us >=
+\t\t\t bbr->min_rtt_us + (bbr->min_rtt_us >> 1));
 \t\treturn is_full_length &&
 \t\t\t(rs->losses ||  /* perhaps pacing_gain*BDP won't fit */
-\t\t\t rs->is_app_limited ||
-\t\t\t (bbr->min_rtt_us <= (U32_MAX >> 1) &&
-\t\t\t  elapsed_us >=
-\t\t\t  bbr->min_rtt_us + (bbr->min_rtt_us >> 1)) ||
+\t\t\t probe_timed_out ||
 \t\t\t inflight >= bbr_inflight_raw(
 \t\t\t\tsk, bw,
 \t\t\t\tbbr_effective_pacing_gain(sk, bbr->pacing_gain)));
@@ -977,6 +990,7 @@ for required in [
     "module_param(pixie_emergency_rtt_pct, uint, 0644);",
     "module_param(pixie_emergency_loss_pct, uint, 0644);",
     "bbr_has_standing_queue",
+    "bbr_bw_recently_grew",
     "bbr_pixie_rtt_emergency",
     "bbr_enter_pixie_cooldown",
     "bbr_pixie_gain",
@@ -1045,7 +1059,7 @@ if provenance_path:
     )
 
 print(
-    "Applied aggressive BBRv1 tuning (rev7): 0.5*BDP PROBE_RTT (15s), "
-    "12.5% STARTUP growth, bounded 1.50x/0.625x ProbeBW with pure standing-queue "
+    "Applied aggressive BBRv1 tuning (rev8): 0.5*BDP PROBE_RTT (15s), "
+    "12.5% STARTUP growth, growth-aware 1.50x/0.625x ProbeBW with pure standing-queue "
     "drain, RTO/collapse Pixie cooldown, emergency guards, and runtime module_param knobs."
 )

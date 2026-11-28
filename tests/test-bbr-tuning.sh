@@ -290,6 +290,7 @@ grep -Fq 'module_param(pixie_rto_cooldown_rtts, uint, 0644);' "$source_file"
 grep -Fq 'module_param(pixie_emergency_rtt_pct, uint, 0644);' "$source_file"
 grep -Fq 'module_param(pixie_emergency_loss_pct, uint, 0644);' "$source_file"
 grep -Fq 'static bool bbr_has_standing_queue(const struct sock *sk)' "$source_file"
+grep -Fq 'static bool bbr_bw_recently_grew(const struct bbr *bbr)' "$source_file"
 grep -Fq 'static bool bbr_pixie_rtt_emergency(const struct sock *sk)' "$source_file"
 grep -Fq 'static void bbr_enter_pixie_cooldown(struct sock *sk, u32 rtts)' "$source_file"
 grep -Fq 'static u32 bbr_pixie_gain(const struct sock *sk)' "$source_file"
@@ -308,7 +309,8 @@ grep -Fq '#define BBR_PIXIE_COOLDOWN_MAX 15U' "$source_file"
 grep -Fq 'if (bbr->mode != BBR_PROBE_BW)' "$source_file"
 grep -Fq 'if (state == TCP_CA_Loss && rs->losses > 0)' "$source_file"
 grep -Fq 'bbr_enter_pixie_cooldown(sk,' "$source_file"
-grep -Fq 'rs->is_app_limited ||' "$source_file"
+grep -Fq '!bbr_bw_recently_grew(bbr)' "$source_file"
+! grep -Fq 'rs->is_app_limited ||' "$source_file"
 grep -Fq 'bbr_probe_rtt_cwnd(sk)));' "$source_file"
 grep -Fq 'tcp_packets_in_flight(tp) <= bbr_probe_rtt_cwnd(sk))' "$source_file"
 grep -Fq 'gain = bbr_effective_pacing_gain(sk, gain);' "$source_file"
@@ -361,4 +363,4 @@ if python3 "$repo_root/scripts/apply-aggressive-bbr.py" "$source_file" \
   exit 1
 fi
 
-printf 'BBRv1 aggressive probing + Pixie transformation (rev7): ok\n'
+printf 'BBRv1 aggressive probing + Pixie transformation (rev8): ok\n'

@@ -18,6 +18,7 @@ for required in [
     "bbr_effective_pacing_gain",
     "bbr_effective_cwnd_gain",
     "bbr_has_standing_queue",
+    "bbr_bw_recently_grew",
     "bbr_pixie_rtt_emergency",
     "bbr_enter_pixie_cooldown",
     "bbr_bdp_raw",
@@ -62,7 +63,7 @@ for required in [
 
 for required in [
     "PROFILE_NAME=linux-aggressive-bbr-v1",
-    "BBR_TUNING_REVISION=7",
+    "BBR_TUNING_REVISION=8",
     "BBR_BW_RTTS=10",
     "BBR_MIN_RTT_WIN_SEC=15",
     "BBR_PROBE_RTT_CWND_GAIN_PERCENT=50",

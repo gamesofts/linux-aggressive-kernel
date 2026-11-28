@@ -10,7 +10,7 @@ root = Path(__file__).resolve().parents[1]
 digest = "0" * 64
 fingerprint = "A" * 40
 tuning = {
-    "revision": 7,
+    "revision": 8,
     "bw_rtts": 10,
     "min_rtt_win_sec": 15,
     "probe_rtt_cwnd_gain_percent": 50,

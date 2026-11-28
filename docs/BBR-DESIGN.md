@@ -1,11 +1,11 @@
-# BBRv1 aggressive probing + Pixie loss-compensation design (rev7)
+# BBRv1 aggressive probing + Pixie loss-compensation design (rev8)
 
 ## Goal
 
 Linux Aggressive Kernel keeps BBRv1's delivery-bandwidth and min-RTT model while optimizing for **throughput-first, stall-resistant** performance on high-RTT, lossy, and cross-border VPS paths:
 
 - Preserves full aggressive evening loss compensation (`up to 1.50x` Cruise Pixie, `1.50x` ProbeBW, non-throttling normal SACK recovery) so cross-border links keep high throughput under 5%–30% packet loss.
-- Eliminates `rwnd` / HTTP/2-window Probe deadlocks with a `1.5 * min_rtt` Probe duration guard, preventing flows from stalling at elevated Probe rates until they force burst loss.
+- Eliminates steady-state `rwnd` / HTTP/2-window Probe deadlocks without slowing reused-connection ramp-up: Probe persists while `bbr_max_bw` is actively growing (up to an `8 * min_rtt` ceiling) and exits at `1.5 * min_rtt` once bandwidth plateaus for `>= 2` RTTs.
 - Prevents post-RTO and cliff-edge collapse death spirals (`TCPLostRetransmit` → cascading RTOs) via `TCP_CA_Loss` Pixie reset + short 8-RTT cooldown, pure `0.625x` Drain under standing queues, and emergency-only RTT/loss guards.
 - Eliminates periodic `PROBE_RTT` throughput collapses and tail-loss RTOs with a `0.5 * BDP` target window.
 - Removes per-ACK division overhead via an O(1) cached Pixie gain inside `struct bbr`, exposes live `/sys/module/tcp_bbr/parameters/` tuning knobs, and enables built-in `CONFIG_INET_TCP_DIAG` for full `ss -tin` BBR telemetry.
@@ -19,13 +19,13 @@ The congestion-control name remains `bbr`, and `fq` pacing remains the default q
 STARTUP growth threshold       = 1.125 (9/8)
 STARTUP no-growth confirmation = 3 RTTs
 ProbeBW gains                  = 1.50, 0.625, 1, 1, 1, 1, 1, 1
-ProbeBW Probe max duration     = 1.5 * min_rtt (or early exit on loss / app_limited / target inflight)
+ProbeBW Probe duration guard   = 1.5 * min_rtt on plateau (up to 8 * min_rtt while bw grows)
 PROBE_RTT target cwnd          = max(0.5 * raw_BDP, 4)
 PROBE_RTT min_rtt window       = 15 seconds
 ```
 
 - **STARTUP**: lowers the significant-growth threshold from `1.25` to `1.125` while keeping three confirmation rounds. Pixie is **not** stacked on top of `bbr_high_gain (2.885x)`, avoiding `4.33x` cold-start queue explosions.
-- **ProbeBW**: probes at `1.50x` (bounded to at most `1.5 * min_rtt` so `rwnd`- or HTTP/2-window-capped proxy flows never deadlock in Probe) and drains at `0.625x (5/8)` for up to 1 RTT, followed by six `1.0x` cruise RTTs.
+- **ProbeBW**: probes at `1.50x` (staying in Probe while `bbr_max_bw` is actively growing so reused HTTP/2 connections ramp rapidly, and exiting at `1.5 * min_rtt` once bandwidth plateaus for `>= 2` RTTs or at `8 * min_rtt` max so `rwnd`-capped flows never deadlock in Probe) and drains at `0.625x (5/8)` for up to 1 RTT, followed by six `1.0x` cruise RTTs.
 - **PROBE_RTT**: borrows BBRv2/v3's `max(0.5 * raw_BDP, 4)` target window (without Pixie inflation on `cwnd` or `pacing_rate`) across a 15-second `min_rtt` window.
 
 ## Core loss-compensation formula and phase caps

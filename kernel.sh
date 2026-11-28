@@ -276,7 +276,7 @@ algorithm = manifest.get("algorithm", {})
 if algorithm.get("name") != "bbr" or algorithm.get("source") != "linux-mainline" or algorithm.get("source_file") != "net/ipv4/tcp_bbr.c":
     raise SystemExit("Unexpected congestion-control source metadata")
 expected_tuning = {
-    "revision": 7, "bw_rtts": 10, "min_rtt_win_sec": 15,
+    "revision": 8, "bw_rtts": 10, "min_rtt_win_sec": 15,
     "probe_rtt_cwnd_gain_percent": 50, "probe_bw_gain_percent": 150,
     "probe_bw_drain_percent": 62, "feedback_entry_rtts": 1,
     "feedback_exit_rtts": 4, "min_samples": 32, "deadband_bps": 50,
