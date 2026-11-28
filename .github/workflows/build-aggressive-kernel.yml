@@ -67,7 +67,7 @@ jobs:
           source metadata/aggressive-bbr.env
 
           [[ "$PROFILE_NAME" == linux-aggressive-bbr-v1 ]]
-          [[ "$BBR_TUNING_REVISION" == 6 ]]
+          [[ "$BBR_TUNING_REVISION" == 7 ]]
           [[ "$BBR_BW_RTTS" == 10 ]]
           [[ "$BBR_MIN_RTT_WIN_SEC" == 15 ]]
           [[ "$BBR_PROBE_RTT_CWND_GAIN_PERCENT" == 50 ]]
@@ -78,8 +78,11 @@ jobs:
           [[ "$BBR_PIXIE_MIN_SAMPLES" == 32 ]]
           [[ "$BBR_PIXIE_DEADBAND_BPS" == 50 ]]
           [[ "$BBR_PIXIE_MAX_GAIN_PERCENT" == 150 ]]
-          [[ "$BBR_PIXIE_PROBE_MAX_GAIN_PERCENT" == 187 ]]
+          [[ "$BBR_PIXIE_PROBE_MAX_GAIN_PERCENT" == 175 ]]
           [[ "$BBR_PIXIE_CWND_MAX_GAIN_PERCENT" == 250 ]]
+          [[ "$BBR_PIXIE_RTO_COOLDOWN_RTTS" == 8 ]]
+          [[ "$BBR_PIXIE_EMERGENCY_RTT_PERCENT" == 200 ]]
+          [[ "$BBR_PIXIE_EMERGENCY_LOSS_PERCENT" == 40 ]]
           [[ "$BBR_LT_LOSS_THRESH" == 96 ]]
           [[ "$BBR_LT_BW_MAX_RTTS" == 24 ]]
           [[ "$FQ_DEFAULT_PLIMIT" == 32768 ]]
@@ -107,6 +110,9 @@ jobs:
               "$BBR_PIXIE_MIN_SAMPLES" "$BBR_PIXIE_DEADBAND_BPS" \
               "$BBR_PIXIE_MAX_GAIN_PERCENT" "$BBR_PIXIE_PROBE_MAX_GAIN_PERCENT" \
               "$BBR_PIXIE_CWND_MAX_GAIN_PERCENT" \
+              "$BBR_PIXIE_RTO_COOLDOWN_RTTS" \
+              "$BBR_PIXIE_EMERGENCY_RTT_PERCENT" \
+              "$BBR_PIXIE_EMERGENCY_LOSS_PERCENT" \
               "$BBR_LT_LOSS_THRESH" "$BBR_LT_BW_MAX_RTTS" \
               "$FQ_DEFAULT_PLIMIT" "$FQ_DEFAULT_FLOW_PLIMIT" "$FQ_DEFAULT_BUCKETS" \
               "$LINUX_SOURCE_SHA256" "$recipe_sha256" \
@@ -206,8 +212,13 @@ jobs:
           [[ "$BBR_PIXIE_DEADBAND_BPS" == 50 ]]
           [[ "$BBR_PIXIE_FEEDBACK_WINDOW" == adaptive_hysteresis_q12_probe_bw_rounds ]]
           [[ "$BBR_PIXIE_MAX_GAIN_PERCENT" == 150 ]]
-          [[ "$BBR_PIXIE_PROBE_MAX_GAIN_PERCENT" == 187 ]]
+          [[ "$BBR_PIXIE_PROBE_MAX_GAIN_PERCENT" == 175 ]]
           [[ "$BBR_PIXIE_CWND_MAX_GAIN_PERCENT" == 250 ]]
+          [[ "$BBR_PIXIE_RTO_COOLDOWN_RTTS" == 8 ]]
+          [[ "$BBR_PIXIE_EMERGENCY_RTT_PERCENT" == 200 ]]
+          [[ "$BBR_PIXIE_EMERGENCY_LOSS_PERCENT" == 40 ]]
+          [[ "$BBR_PIXIE_RUNTIME_PARAMS" == 1 ]]
+          [[ "$BBR_PIXIE_PROBE_DURATION_GUARD" == 1 ]]
           [[ "$BBR_PIXIE_HOTPATH_CACHED" == 1 ]]
           [[ "$BBR_PIXIE_IDLE_RESET" == 1 ]]
           [[ "$BBR_PIXIE_CWND_SATURATING_ARITHMETIC" == 1 ]]
@@ -375,6 +386,9 @@ jobs:
             --arg max_gain_percent "$BBR_PIXIE_MAX_GAIN_PERCENT" \
             --arg probe_max_gain_percent "$BBR_PIXIE_PROBE_MAX_GAIN_PERCENT" \
             --arg cwnd_max_gain_percent "$BBR_PIXIE_CWND_MAX_GAIN_PERCENT" \
+            --arg rto_cooldown_rtts "$BBR_PIXIE_RTO_COOLDOWN_RTTS" \
+            --arg emergency_rtt_percent "$BBR_PIXIE_EMERGENCY_RTT_PERCENT" \
+            --arg emergency_loss_percent "$BBR_PIXIE_EMERGENCY_LOSS_PERCENT" \
             --arg lt_loss_thresh "$BBR_LT_LOSS_THRESH" \
             --arg lt_bw_max_rtts "$BBR_LT_BW_MAX_RTTS" \
             --arg fq_default_plimit "$FQ_DEFAULT_PLIMIT" \
@@ -410,6 +424,9 @@ jobs:
                   max_gain_percent: ($max_gain_percent | tonumber),
                   probe_max_gain_percent: ($probe_max_gain_percent | tonumber),
                   cwnd_max_gain_percent: ($cwnd_max_gain_percent | tonumber),
+                  rto_cooldown_rtts: ($rto_cooldown_rtts | tonumber),
+                  emergency_rtt_percent: ($emergency_rtt_percent | tonumber),
+                  emergency_loss_percent: ($emergency_loss_percent | tonumber),
                   lt_loss_thresh: ($lt_loss_thresh | tonumber),
                   lt_bw_max_rtts: ($lt_bw_max_rtts | tonumber),
                   fq_default_plimit: ($fq_default_plimit | tonumber),
@@ -510,9 +527,9 @@ jobs:
           - Stable Linux source: v${UPSTREAM_KERNEL_VERSION} from kernel.org, signature verified
           - Toolchain: Clang + ThinLTO (LLVM=1, CONFIG_LTO_CLANG_THIN=y)
           - Packages: DEB and RPM
-          - Congestion control: BBRv1 rev6 with 0.5*BDP PROBE_RTT (15s), 1.50x/0.625x ProbeBW, phase-decoupled cached Q12 Pixie loss compensation (0.5% deadband, 1.50x cap), and queue-aware drain (${BUILD_SHA256:0:12})
+          - Congestion control: BBRv1 rev7 with 0.5*BDP PROBE_RTT (15s), bounded 1.50x/0.625x ProbeBW (1.5*min_rtt probe guard, pure 0.625x standing-queue drain), cached Q12 Pixie loss compensation (1.50x Cruise / 1.75x Probe cap), RTO/collapse cooldown, and live `/sys/module/tcp_bbr/parameters/` knobs (${BUILD_SHA256:0:12})
           - Default qdisc: fq (high-BDP tuned defaults: limit=32768, flow_plimit=2000, buckets=4096)
-          - Cloud VPS datapath: nftables Flowtable offload, TPROXY/policy routing, kTLS, WireGuard, PREEMPT_LAZY + HZ_250
+          - Cloud VPS datapath: nftables Flowtable offload, TPROXY/policy routing, kTLS, WireGuard, built-in INET_TCP_DIAG (`ss -tin` BBR telemetry), PREEMPT_LAZY + HZ_250
           - Kernel release suffix: -aggressive
           EOF
 

@@ -10,7 +10,7 @@ root = Path(__file__).resolve().parents[1]
 digest = "0" * 64
 fingerprint = "A" * 40
 tuning = {
-    "revision": 6,
+    "revision": 7,
     "bw_rtts": 10,
     "min_rtt_win_sec": 15,
     "probe_rtt_cwnd_gain_percent": 50,
@@ -21,8 +21,11 @@ tuning = {
     "min_samples": 32,
     "deadband_bps": 50,
     "max_gain_percent": 150,
-    "probe_max_gain_percent": 187,
+    "probe_max_gain_percent": 175,
     "cwnd_max_gain_percent": 250,
+    "rto_cooldown_rtts": 8,
+    "emergency_rtt_percent": 200,
+    "emergency_loss_percent": 40,
     "lt_loss_thresh": 96,
     "lt_bw_max_rtts": 24,
     "fq_default_plimit": 32768,
