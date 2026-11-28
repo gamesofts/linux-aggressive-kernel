@@ -1,12 +1,14 @@
-# BBRv1 aggressive probing + Pixie loss-compensation design (rev6)
+# BBRv1 aggressive probing + Pixie loss-compensation design (rev7)
 
 ## Goal
 
-Linux Aggressive Kernel keeps BBRv1's delivery-bandwidth and min-RTT model while optimizing for **throughput-first, latency-aware** performance on high-RTT, lossy, and cross-border VPS paths:
+Linux Aggressive Kernel keeps BBRv1's delivery-bandwidth and min-RTT model while optimizing for **throughput-first, stall-resistant** performance on high-RTT, lossy, and cross-border VPS paths:
 
+- Preserves full aggressive evening loss compensation (`up to 1.50x` Cruise Pixie, `1.50x` ProbeBW, non-throttling normal SACK recovery) so cross-border links keep high throughput under 5%–30% packet loss.
+- Eliminates `rwnd` / HTTP/2-window Probe deadlocks with a `1.5 * min_rtt` Probe duration guard, preventing flows from stalling at elevated Probe rates until they force burst loss.
+- Prevents post-RTO and cliff-edge collapse death spirals (`TCPLostRetransmit` → cascading RTOs) via `TCP_CA_Loss` Pixie reset + short 8-RTT cooldown, pure `0.625x` Drain under standing queues, and emergency-only RTT/loss guards.
 - Eliminates periodic `PROBE_RTT` throughput collapses and tail-loss RTOs with a `0.5 * BDP` target window.
-- Prevents self-inflicted congestion death spirals on shallow-buffer paths through phase-decoupled gains, `0.625x` drain symmetry, and queue-aware drain exit.
-- Removes per-ACK division overhead via an O(1) cached Pixie gain inside `struct bbr`.
+- Removes per-ACK division overhead via an O(1) cached Pixie gain inside `struct bbr`, exposes live `/sys/module/tcp_bbr/parameters/` tuning knobs, and enables built-in `CONFIG_INET_TCP_DIAG` for full `ss -tin` BBR telemetry.
 - Raises `sch_fq` default per-flow and global packet limits so non-TSO, tunnel, WireGuard, QUIC, and retransmit bursts do not trigger local `flows_plimit` drops that feed back into Pixie.
 
 The congestion-control name remains `bbr`, and `fq` pacing remains the default qdisc.
@@ -17,48 +19,67 @@ The congestion-control name remains `bbr`, and `fq` pacing remains the default q
 STARTUP growth threshold       = 1.125 (9/8)
 STARTUP no-growth confirmation = 3 RTTs
 ProbeBW gains                  = 1.50, 0.625, 1, 1, 1, 1, 1, 1
+ProbeBW Probe max duration     = 1.5 * min_rtt (or early exit on loss / app_limited / target inflight)
 PROBE_RTT target cwnd          = max(0.5 * raw_BDP, 4)
 PROBE_RTT min_rtt window       = 15 seconds
 ```
 
 - **STARTUP**: lowers the significant-growth threshold from `1.25` to `1.125` while keeping three confirmation rounds. Pixie is **not** stacked on top of `bbr_high_gain (2.885x)`, avoiding `4.33x` cold-start queue explosions.
-- **ProbeBW**: probes at `1.50x` for 1 RTT and drains at `0.625x (5/8)` for up to 1 RTT, followed by six `1.0x` cruise RTTs (cycle average `1.015625`). Critically, `0.625 * 1.50 = 0.9375 < 1.0`, guaranteeing that Drain always reduces queue occupancy even when Pixie is pinned at its `1.50x` cap.
-- **PROBE_RTT**: borrows BBRv2/v3's `max(0.5 * raw_BDP, 4)` target window (without Pixie inflation on `cwnd` or `pacing_rate`) across a 15-second `min_rtt` window. Because `0.5 * BDP < 1.0 * BDP`, bottleneck queues still drain to expose true propagation delay while retaining 50% throughput and avoiding `cwnd=4` RTO stalls.
+- **ProbeBW**: probes at `1.50x` (bounded to at most `1.5 * min_rtt` so `rwnd`- or HTTP/2-window-capped proxy flows never deadlock in Probe) and drains at `0.625x (5/8)` for up to 1 RTT, followed by six `1.0x` cruise RTTs.
+- **PROBE_RTT**: borrows BBRv2/v3's `max(0.5 * raw_BDP, 4)` target window (without Pixie inflation on `cwnd` or `pacing_rate`) across a 15-second `min_rtt` window.
 
 ## Core loss-compensation formula and phase caps
 
 ```text
 raw_loss_gain = 1 / (1 - p)    (from Q12 loss ratio across up to 4 ProbeBW RTTs)
-pixie_gain    = clamp(raw_loss_gain, 1.0, 1.5)
+pixie_gain    = clamp(raw_loss_gain, 1.0, pixie_max_gain_pct / 100)  [default 1.50]
 ```
 
-Phase-decoupled actuation prevents multiplicative gain blow-ups:
+Phase-decoupled actuation prevents multiplicative gain blow-ups while keeping full Cruise aggression:
 
 | BBR Mode / Phase | Effective Pacing Gain | Effective Cwnd Gain |
 | :--- | :--- | :--- |
 | `BBR_STARTUP` | `2.885x` (no Pixie) | `2.885x` (no Pixie) |
 | `BBR_DRAIN` | `0.347x` (no Pixie) | `2.885x` (no Pixie) |
-| `BBR_PROBE_BW` Probe | `min(1.50 * pixie, 1.875x)` | `min(2.00 * pixie, 2.50x)` |
-| `BBR_PROBE_BW` Drain | `0.625 * pixie` (`<= 0.9375x`) | `min(2.00 * pixie, 2.50x)` |
+| `BBR_PROBE_BW` Probe | `min(1.50 * pixie, 1.75x)` (`1.00x` during cooldown) | `min(2.00 * pixie, 2.50x)` |
+| `BBR_PROBE_BW` Drain (standing queue) | `0.625x` (pure drain, no Pixie) | `min(2.00 * pixie, 2.50x)` |
+| `BBR_PROBE_BW` Drain (clean random loss) | `0.625 * pixie` (`<= 0.9375x`, exits early) | `min(2.00 * pixie, 2.50x)` |
 | `BBR_PROBE_BW` Cruise | `1.00 * pixie` (`<= 1.50x`) | `min(2.00 * pixie, 2.50x)` |
 | `BBR_PROBE_RTT` | `1.00x` (no Pixie) | `max(0.5 * raw_BDP, 4)` |
 
-## Queue-aware drain exit
+## Queue-aware drain and RTO / collapse protection
 
 `bbr_bdp()` is split into `bbr_bdp_raw()` (un-compensated model BDP) and `bbr_bdp()` (phase-capped actuation target):
 
 - `bbr_check_drain()` always exits `BBR_DRAIN` against `bbr_inflight_raw(bw, 1.0)`.
-- `bbr_is_next_cycle_phase()` during `ProbeBW` Drain inspects `srtt`:
-  - When `srtt > 1.125 * min_rtt` (standing queue present), Drain must reach `bbr_inflight_raw(bw, 1.0)` (or finish 1 full `min_rtt`), preventing congestion-induced Pixie gain from exiting Drain on the first ACK.
-  - When `srtt <= 1.125 * min_rtt` (clean random-loss path with empty queue), Drain exits early at the compensated `1.0 * wire_BDP` target so pure random-loss throughput is never wasted.
+- `bbr_has_standing_queue()` checks `srtt > 1.125 * min_rtt`:
+  - When standing queue is present, `ProbeBW` Drain drops Pixie completely to run at pure `0.625x` until `inflight <= raw_BDP` (or 1 full `min_rtt`), actually clearing queue buildup before the next 6 Cruise RTTs.
+  - When no standing queue is present (clean random-loss path), Drain exits early at the compensated `1.0 * wire_BDP` target so pure random-loss throughput is never wasted.
+- **Normal `TCP_CA_Recovery` stays unthrottled** (no `packet_conservation`), preserving full evening throughput under 5%–30% loss.
+- **RTO (`TCP_CA_Loss`) survival cooldown**: entering `TCP_CA_Loss` immediately resets Pixie history, enters an 8-RTT cooldown (`pixie_cooldown:4` inside existing `struct bbr` unused bitfield space; zero struct growth) that pauses Pixie and Probe spikes for ~1 ProbeBW cycle, and subtracts newly lost packets during active `TCP_CA_Loss` recovery to break cascading RTO spirals.
+- **Emergency-only cliff guards**: normal evening RTT jitter and 5%–35% loss never trip these guards; only extreme collapse (`srtt >= 2.0 * min_rtt` or single-round loss `>= 40%`) temporarily pauses/cools down Pixie until the spike clears.
+
+## Runtime tuning parameters (`/sys/module/tcp_bbr/parameters/`)
+
+Even with `CONFIG_TCP_CONG_BBR=y`, Linux exposes `module_param` controls live without rebooting:
+
+| Parameter | Default | Range / Behavior |
+| :--- | :--- | :--- |
+| `pixie_enable` | `1` | `0` = pure aggressive BBR (no Pixie), `1` = Pixie enabled |
+| `pixie_max_gain_pct` | `150` | Max Cruise Pixie gain % (`[100..150]`) |
+| `pixie_probe_max_gain_pct` | `175` | Max combined ProbeBW Probe gain % (`[125..187]`) |
+| `pixie_cwnd_max_gain_pct` | `250` | Max combined ProbeBW cwnd gain % (`[200..250]`) |
+| `pixie_rto_cooldown_rtts` | `8` | ProbeBW RTTs to cool down after RTO (`[0..15]`) |
+| `pixie_emergency_rtt_pct` | `200` | Pause Pixie when `srtt >= pct% * min_rtt` (`0` = off) |
+| `pixie_emergency_loss_pct` | `40` | Reset Pixie & cool down when round loss `>= pct%` (`0` = off) |
 
 ## Adaptive Q12 feedback window, deadband, and O(1) hot path
 
-- **Mode isolation**: only completed `BBR_PROBE_BW` rounds update the 4-RTT history. `STARTUP`/`DRAIN` queue overflows and `PROBE_RTT` low-flight rounds cannot pollute the model.
+- **Mode isolation**: only completed `BBR_PROBE_BW` rounds outside cooldown update the 4-RTT history. `STARTUP`/`DRAIN` queue overflows, `PROBE_RTT` low-flight rounds, and post-RTO recovery rounds cannot pollute the model.
 - **Undersized-round guard**: rounds with fewer than `BBR_PIXIE_MIN_SAMPLES (32)` packets are skipped so keepalive traffic cannot evict loaded rounds.
-- **Q12 precision + 0.5% deadband**: each 16-bit slot stores a valid bit and a 12-bit loss fraction (`1/4096 ≈ 0.024%` resolution). Loss ratios below `0.5%` (`lost * 200 < total`) are treated as clean (`0`), preventing single sporadic packet drops on high-BDP paths from locking compensation on.
+- **Q12 precision + 0.5% deadband**: each 16-bit slot stores a valid bit and a 12-bit loss fraction (`1/4096 ≈ 0.024%` resolution). Loss ratios below `0.5%` (`lost * 200 < total`) are treated as clean (`0`).
 - **Fast entry / slow exit**: enters after 1 completed `ProbeBW` round above the 0.5% deadband; exits only after 4 consecutive completed rounds remain below the deadband.
-- **O(1) cached hot path**: `struct bbr` stores `pixie_gain_cached:10` inside existing unused bitfield space (zero `struct bbr` size growth, still within `ICSK_CA_PRIV_SIZE`). `pixie_gain_cached` is recomputed once per completed RTT using a single 32-bit integer division; every per-ACK call to `bbr_pixie_gain()` is an O(1) read with zero loops and zero divisions.
+- **O(1) cached hot path**: `struct bbr` stores `pixie_gain_cached:10` and `pixie_cooldown:4` inside existing unused bitfield space (zero `struct bbr` size growth, still within `ICSK_CA_PRIV_SIZE`). `pixie_gain_cached` is recomputed once per completed RTT; per-ACK `bbr_pixie_gain()` performs zero loops and zero runtime divisions.
 
 ## High-BDP `sch_fq` defaults
 
@@ -76,7 +97,7 @@ Runtime `tc qdisc change` overrides continue to work normally.
 
 The project tracks the latest kernel.org stable release and verifies the downloaded tarball against a kernel.org maintainer signature. `scripts/apply-aggressive-bbr.py` transforms `net/ipv4/tcp_bbr.c` and `scripts/apply-fq-tuning.py` transforms `net/sched/sch_fq.c`, rejecting unexpected source layouts.
 
-Release kernels are built on amd64 and arm64 with **Clang + ThinLTO (`LLVM=1`, `CONFIG_LTO_CLANG_THIN=y`)**, `CONFIG_PREEMPT_LAZY=y` + `CONFIG_PREEMPT_DYNAMIC=y`, `CONFIG_HZ_250=y`, Netfilter Flowtable offload, TPROXY/policy routing, kTLS, WireGuard, hardware crypto acceleration, and trimmed cloud VPS drivers. CI also compiles `tcp_bbr.o` and `sch_fq.o` with GCC to enforce dual-compiler cleanliness.
+Release kernels are built on amd64 and arm64 with **Clang + ThinLTO (`LLVM=1`, `CONFIG_LTO_CLANG_THIN=y`)**, `CONFIG_PREEMPT_LAZY=y` + `CONFIG_PREEMPT_DYNAMIC=y`, `CONFIG_HZ_250=y`, built-in `CONFIG_INET_DIAG` / `CONFIG_INET_TCP_DIAG` / `CONFIG_INET_UDP_DIAG`, Netfilter Flowtable offload, TPROXY/policy routing, kTLS, WireGuard, hardware crypto acceleration, and trimmed cloud VPS drivers. CI also compiles `tcp_bbr.o` and `sch_fq.o` with GCC to enforce dual-compiler cleanliness.
 
 ## Network experiment matrix
 

@@ -28,6 +28,9 @@ scripts/config --file .config \
   --enable SYSFS \
   --enable NET \
   --enable INET \
+  --enable INET_DIAG \
+  --enable INET_TCP_DIAG \
+  --enable INET_UDP_DIAG \
   --enable IPV6 \
   --enable IP_ADVANCED_ROUTER \
   --enable IP_MULTIPLE_TABLES \
@@ -231,6 +234,9 @@ grep -Eq '^CONFIG_PREEMPT_(LAZY|VOLUNTARY)=y$' .config
 grep -qx 'CONFIG_HZ_250=y' .config
 grep -qx 'CONFIG_NO_HZ_IDLE=y' .config
 grep -qx 'CONFIG_HIGH_RES_TIMERS=y' .config
+grep -qx 'CONFIG_INET_DIAG=y' .config
+grep -qx 'CONFIG_INET_TCP_DIAG=y' .config
+grep -qx 'CONFIG_INET_UDP_DIAG=y' .config
 grep -qx 'CONFIG_TCP_CONG_BBR=y' .config
 grep -qx 'CONFIG_DEFAULT_BBR=y' .config
 grep -qx 'CONFIG_DEFAULT_TCP_CONG="bbr"' .config
