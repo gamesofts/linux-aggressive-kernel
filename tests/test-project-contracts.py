@@ -39,13 +39,25 @@ assert "https://www.kernel.org/releases.json" in resolver
 assert "latest_stable" in resolver
 
 for required in [
-    "make defconfig",
+    'make "${make_args[@]}" defconfig',
+    "--enable CC_OPTIMIZE_FOR_PERFORMANCE",
+    "--enable LTO_CLANG_THIN",
+    "--enable PREEMPT_DYNAMIC",
+    "--enable PREEMPT_LAZY",
+    "--enable HZ_250",
+    "--enable NO_HZ_IDLE",
+    "--enable HIGH_RES_TIMERS",
+    "--enable INET_DIAG",
+    "--enable INET_TCP_DIAG",
+    "--enable INET_UDP_DIAG",
     "--enable TCP_CONG_BBR",
     "--enable DEFAULT_BBR",
     "--set-str DEFAULT_TCP_CONG bbr",
     "--enable NET_SCH_FQ",
     "--enable DEFAULT_FQ",
     "--set-str DEFAULT_NET_SCH fq",
+    "--module NET_SCH_NETEM",
+    "--module NET_SCH_TBF",
     "--enable EXT4_FS",
     "--enable BLK_DEV_INITRD",
     "--enable NETFILTER",
@@ -59,6 +71,24 @@ for required in [
     "--enable NFT_FIB_IPV4",
     "--enable NFT_FIB_IPV6",
     "--enable NFT_FIB_INET",
+    "--enable NF_FLOW_TABLE",
+    "--enable NF_FLOW_TABLE_INET",
+    "--enable NFT_FLOW_OFFLOAD",
+    "--enable NFT_TPROXY",
+    "--enable NFT_SOCKET",
+    "--enable IP_MULTIPLE_TABLES",
+    "--enable IPV6_MULTIPLE_TABLES",
+    "--module TLS",
+    "--module WIREGUARD",
+    "--enable BPF_JIT",
+    "--enable BPF_JIT_ALWAYS_ON",
+    "--enable NET_RX_BUSY_POLL",
+    "--enable RPS",
+    "--enable XPS",
+    "--enable XDP_SOCKETS",
+    "--enable TRANSPARENT_HUGEPAGE_MADVISE",
+    "--enable LRU_GEN",
+    "--enable LRU_GEN_ENABLED",
     "--enable VIRTIO_NET",
     "--enable BLK_DEV_NVME",
 ]:
@@ -87,12 +117,12 @@ for feature in ["REALTEK_PHY", "TIGON3", "E100", "R8169"]:
 assert 'cloud_disabled=(' in config
 assert 'for feature in "${cloud_disabled[@]}"; do' in config
 assert 'for driver in REALTEK_PHY TIGON3 E100 R8169; do' in config
-assert config.index("make olddefconfig") < config.index('cloud_disabled=(')
+assert config.index('make "${make_args[@]}" olddefconfig') < config.index('cloud_disabled=(')
 
 for required in [
     'name: Build Linux Aggressive Kernel',
-    'make -j"$(nproc)" bindeb-pkg',
-    'make -j"$(nproc)" binrpm-pkg',
+    'make -j"$(nproc)" LLVM=1 bindeb-pkg',
+    'make -j"$(nproc)" LLVM=1 binrpm-pkg',
     'profile: "linux-aggressive-bbr-v1"',
     'schema: 2',
     'LOCALVERSION: -aggressive',
@@ -127,7 +157,7 @@ assert '| grep -q' not in installer
 # not by distro-specific filename or package-name assumptions.
 assert '-name "linux-image-${kernel_release}_*.deb"' not in workflow
 assert "== kernel" not in workflow
-assert 'kernel_release="$(make -s -C build/linux kernelrelease)"' in workflow
+assert 'kernel_release="$(make -s -C build/linux LLVM=1 kernelrelease)"' in workflow
 assert 'kernel_release="${UPSTREAM_KERNEL_VERSION}${LOCALVERSION}"' not in workflow
 
 assert 'KERNEL_REPO="${KERNEL_REPO:-gamesofts/linux-aggressive-kernel}"' in installer

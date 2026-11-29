@@ -191,7 +191,7 @@ jobs:
         working-directory: build/linux
         run: |
           set -euo pipefail
-          bash "$GITHUB_WORKSPACE/scripts/prepare-kernel-config.sh"
+          LLVM=1 bash "$GITHUB_WORKSPACE/scripts/prepare-kernel-config.sh"
           source "$GITHUB_WORKSPACE/build/bbr-tuning.env"
           printf '%s  %s\n' "$BBR_TUNED_SOURCE_SHA256" net/ipv4/tcp_bbr.c | sha256sum --check --status
           cp .config "$GITHUB_WORKSPACE/build/package.config"
@@ -200,28 +200,29 @@ jobs:
         working-directory: build/linux
         run: |
           set -euo pipefail
-          make -j"$(nproc)" net/ipv4/tcp_bbr.o
-          test -s net/ipv4/tcp_bbr.o
+          gcc_output="$GITHUB_WORKSPACE/build/linux-gcc"
+          make mrproper
+          mkdir -p "$gcc_output"
+          cp "$GITHUB_WORKSPACE/build/package.config" "$gcc_output/.config"
+          scripts/config --file "$gcc_output/.config" --disable LTO_CLANG_THIN --enable LTO_NONE
+          make O="$gcc_output" olddefconfig
+          make -j"$(nproc)" O="$gcc_output" net/ipv4/tcp_bbr.o
+          test -s "$gcc_output/net/ipv4/tcp_bbr.o"
+          cp "$GITHUB_WORKSPACE/build/package.config" .config
+          make LLVM=1 olddefconfig
 
       - name: Compile Aggressive BBR with Clang
         working-directory: build/linux
         run: |
           set -euo pipefail
-          clang_output="$GITHUB_WORKSPACE/build/linux-clang"
-          make mrproper
-          mkdir -p "$clang_output"
-          cp "$GITHUB_WORKSPACE/build/package.config" "$clang_output/.config"
-          make O="$clang_output" CC=clang LLVM=1 olddefconfig
-          make -j"$(nproc)" O="$clang_output" CC=clang LLVM=1 net/ipv4/tcp_bbr.o
-          test -s "$clang_output/net/ipv4/tcp_bbr.o"
-          cp "$GITHUB_WORKSPACE/build/package.config" .config
-          make olddefconfig
+          make -j"$(nproc)" LLVM=1 net/ipv4/tcp_bbr.o
+          test -s net/ipv4/tcp_bbr.o
 
       - name: Build DEB packages
         working-directory: build/linux
         run: |
           set -euo pipefail
-          make -j"$(nproc)" bindeb-pkg \
+          make -j"$(nproc)" LLVM=1 bindeb-pkg \
             LOCALVERSION="$LOCALVERSION" \
             KDEB_PKGVERSION="${UPSTREAM_KERNEL_VERSION}-1+aggressive.${BUILD_SHA256:0:12}" \
             KDEB_COMPRESS=xz
@@ -231,7 +232,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$GITHUB_WORKSPACE/build/rpmbuild"/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
-          make -j"$(nproc)" binrpm-pkg \
+          make -j"$(nproc)" LLVM=1 binrpm-pkg \
             LOCALVERSION="$LOCALVERSION" \
             RPMOPTS="--define '_topdir $GITHUB_WORKSPACE/build/rpmbuild'"
           find "$GITHUB_WORKSPACE/build/rpmbuild/RPMS" -type f -name '*.rpm' -exec cp -f {} "$GITHUB_WORKSPACE/build/" \;
@@ -239,7 +240,7 @@ jobs:
       - name: Validate packages and create manifest fragment
         run: |
           set -euo pipefail
-          kernel_release="$(make -s -C build/linux kernelrelease)"
+          kernel_release="$(make -s -C build/linux LLVM=1 kernelrelease)"
 
           deb_contains_kernel() {
             dpkg-deb --contents "$1" 2>/dev/null \
