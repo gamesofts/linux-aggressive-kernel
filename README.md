@@ -78,7 +78,7 @@
    - **更积极的带宽探测**：将探测倍率提升至 `1.50x`，带宽仍在爬升时持续探测，新建连接与长连接复用都能更快拉满速度。
    - **平滑延迟探测**：借鉴 BBRv2/v3，把原版 BBRv1 定期测最低延迟（`PROBE_RTT`）时硬砍到 4 个包的窗口调整为**保留 50% 带宽**（周期也从 10 秒放宽至 15 秒），消除每隔 10 秒掉一次速的周期性卡顿。
 3. **调大 `fq` 队列上限**
-   Linux 原生 `sch_fq` 默认单流只允许缓存 100 个包，在高延迟大带宽、WireGuard 或隧道转发下容易在本机队列先丢包限速。本内核默认将其提高到 `limit=32768`、`flow_plimit=2000`、`buckets=4096`，开箱即可跑满高 BDP 链路。
+   Linux 原生 `sch_fq` 默认单流只允许缓存 100 个包，在高延迟大带宽、WireGuard 或隧道转发下容易在本机队列先丢包限速。本内核默认将每优先级队列上限提高到 `limit=16384`、单流上限提高到 `flow_plimit=512`、哈希桶提高到 `buckets=4096`，在避免本机突发丢包的同时控制单流排队延迟。
 4. **云 VPS 数据面加速**
    采用 **Clang + ThinLTO** 编译优化网络收发热路径，精简云主机用不到的桌面外设驱动，内置 `nftables` Flowtable 快速转发、TPROXY 透明代理、策略路由与模块化 kTLS / WireGuard。
 
@@ -150,7 +150,6 @@ sysctl net.ipv4.tcp_congestion_control net.core.default_qdisc
 ```ini
 net.core.default_qdisc = fq
 net.ipv4.tcp_congestion_control = bbr
-net.ipv4.tcp_notsent_lowat = 131072
 net.core.rmem_max = 67108864
 net.core.wmem_max = 67108864
 net.ipv4.tcp_rmem = 4096 1048576 67108864

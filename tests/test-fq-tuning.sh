@@ -24,15 +24,15 @@ EOF
 python3 "$repo_root/scripts/apply-fq-tuning.py" \
   "$source_file" "$provenance_file" >/dev/null
 
-grep -Fq $'\tsch->limit\t\t= 32768;' "$source_file"
-grep -Fq $'\tq->flow_plimit\t\t= 2000;' "$source_file"
+grep -Fq $'\tsch->limit\t\t= 16384;' "$source_file"
+grep -Fq $'\tq->flow_plimit\t\t= 512;' "$source_file"
 grep -Fq $'\tq->fq_trees_log\t\t= ilog2(4096);' "$source_file"
 grep -Fq 'MODULE_DESCRIPTION("Fair Queue Packet Scheduler (high-BDP tuned defaults)");' "$source_file"
 ! grep -Fq $'\tsch->limit\t\t= 10000;' "$source_file"
 ! grep -Fq $'\tq->flow_plimit\t\t= 100;' "$source_file"
 
-grep -Fqx 'FQ_DEFAULT_PLIMIT=32768' "$provenance_file"
-grep -Fqx 'FQ_DEFAULT_FLOW_PLIMIT=2000' "$provenance_file"
+grep -Fqx 'FQ_DEFAULT_PLIMIT=16384' "$provenance_file"
+grep -Fqx 'FQ_DEFAULT_FLOW_PLIMIT=512' "$provenance_file"
 grep -Fqx 'FQ_DEFAULT_BUCKETS=4096' "$provenance_file"
 grep -Eq '^FQ_STOCK_SOURCE_SHA256=[0-9a-f]{64}$' "$provenance_file"
 grep -Eq '^FQ_TUNED_SOURCE_SHA256=[0-9a-f]{64}$' "$provenance_file"

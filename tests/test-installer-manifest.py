@@ -27,8 +27,8 @@ tuning = {
     "emergency_loss_percent": 40,
     "lt_loss_thresh": 96,
     "lt_bw_max_rtts": 24,
-    "fq_default_plimit": 32768,
-    "fq_default_flow_plimit": 2000,
+    "fq_default_plimit": 16384,
+    "fq_default_flow_plimit": 512,
     "fq_default_buckets": 4096,
 }
 

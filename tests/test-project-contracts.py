@@ -28,6 +28,7 @@ for required in [
     "bbr_reset_pixie_feedback",
     "bbr_u32_add_sat",
     "pixie_cooldown:4",
+    "bw_growth_rtts:2",
     "module_param(pixie_enable, uint, 0644);",
     "module_param(pixie_max_gain_pct, uint, 0644);",
     "module_param(pixie_probe_max_gain_pct, uint, 0644);",
@@ -55,8 +56,8 @@ for required in [
     assert required in patcher
 
 for required in [
-    "FQ_DEFAULT_PLIMIT=32768",
-    "FQ_DEFAULT_FLOW_PLIMIT=2000",
+    "FQ_DEFAULT_PLIMIT=16384",
+    "FQ_DEFAULT_FLOW_PLIMIT=512",
     "FQ_DEFAULT_BUCKETS=4096",
 ]:
     assert required in fq_patcher
@@ -78,8 +79,8 @@ for required in [
     "BBR_PIXIE_RTO_COOLDOWN_RTTS=8",
     "BBR_PIXIE_EMERGENCY_RTT_PERCENT=200",
     "BBR_PIXIE_EMERGENCY_LOSS_PERCENT=40",
-    "FQ_DEFAULT_PLIMIT=32768",
-    "FQ_DEFAULT_FLOW_PLIMIT=2000",
+    "FQ_DEFAULT_PLIMIT=16384",
+    "FQ_DEFAULT_FLOW_PLIMIT=512",
     "FQ_DEFAULT_BUCKETS=4096",
 ]:
     assert required in metadata
@@ -224,7 +225,6 @@ assert 'Path("build/release-notes.md").write_text(' in workflow
 expected_sysctl = [
     "net.core.default_qdisc = fq",
     "net.ipv4.tcp_congestion_control = bbr",
-    "net.ipv4.tcp_notsent_lowat = 131072",
     "net.core.rmem_max = 67108864",
     "net.core.wmem_max = 67108864",
     "net.ipv4.tcp_rmem = 4096 1048576 67108864",

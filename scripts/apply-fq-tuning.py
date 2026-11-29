@@ -32,19 +32,19 @@ if not source_path.is_file() or source_path.name != "sch_fq.c":
 source = source_path.read_text()
 stock_sha256 = hashlib.sha256(source.encode()).hexdigest()
 
-# Raise sch_fq default packet limits and flow hash buckets so high-BDP
-# non-TSO/tunnel/WireGuard/QUIC/retransmit bursts do not trigger local
-# flows_plimit drops that feed back into Pixie loss compensation.
+# Raise sch_fq default per-band packet limit, per-flow skb limit, and flow hash
+# buckets so high-BDP non-TSO/tunnel/WireGuard/QUIC/retransmit bursts avoid
+# local flows_plimit drops without permitting excessive single-flow queuing.
 source = replace_once(
     source,
     "\tsch->limit\t\t= 10000;",
-    "\tsch->limit\t\t= 32768;",
-    "sch_fq default global packet limit",
+    "\tsch->limit\t\t= 16384;",
+    "sch_fq default per-band packet limit",
 )
 source = replace_once(
     source,
     "\tq->flow_plimit\t\t= 100;",
-    "\tq->flow_plimit\t\t= 2000;",
+    "\tq->flow_plimit\t\t= 512;",
     "sch_fq default per-flow packet limit",
 )
 source = replace_once(
@@ -61,8 +61,8 @@ source = replace_once(
 )
 
 for required in [
-    "\tsch->limit\t\t= 32768;",
-    "\tq->flow_plimit\t\t= 2000;",
+    "\tsch->limit\t\t= 16384;",
+    "\tq->flow_plimit\t\t= 512;",
     "\tq->fq_trees_log\t\t= ilog2(4096);",
     'MODULE_DESCRIPTION("Fair Queue Packet Scheduler (high-BDP tuned defaults)");',
 ]:
@@ -76,12 +76,12 @@ if provenance_path:
     provenance_path.write_text(
         f"FQ_STOCK_SOURCE_SHA256={stock_sha256}\n"
         f"FQ_TUNED_SOURCE_SHA256={tuned_sha256}\n"
-        "FQ_DEFAULT_PLIMIT=32768\n"
-        "FQ_DEFAULT_FLOW_PLIMIT=2000\n"
+        "FQ_DEFAULT_PLIMIT=16384\n"
+        "FQ_DEFAULT_FLOW_PLIMIT=512\n"
         "FQ_DEFAULT_BUCKETS=4096\n"
     )
 
 print(
-    "Applied high-BDP sch_fq defaults: limit=32768, flow_plimit=2000, "
+    "Applied high-BDP sch_fq defaults: per-band limit=16384, flow_plimit=512, "
     "buckets=4096."
 )

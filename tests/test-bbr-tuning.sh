@@ -196,6 +196,10 @@ static void bbr_lt_bw_sampling(struct sock *sk, const struct rate_sample *rs) { 
 static void bbr_update_bw(struct sock *sk, const struct rate_sample *rs)
 {
 	bbr_lt_bw_sampling(sk, rs);
+	if (!rs->is_app_limited || bw >= bbr_max_bw(sk)) {
+		/* Incorporate new sample into our max bw filter. */
+		minmax_running_max(&bbr->bw, bbr_bw_rtts, bbr->rtt_cnt, bw);
+	}
 }
 
 static void bbr_check_drain(struct sock *sk, const struct rate_sample *rs)
@@ -282,6 +286,7 @@ grep -Fq $'\tBBR_UNIT * 3 / 2,\t/* aggressively probe for more available bw */' 
 grep -Fq $'\tBBR_UNIT * 5 / 8,\t/* drain queue symmetrically even under Pixie cap */' "$source_file"
 grep -Fq 'pixie_gain_cached:10,' "$source_file"
 grep -Fq 'pixie_cooldown:4,' "$source_file"
+grep -Fq 'bw_growth_rtts:2;' "$source_file"
 grep -Fq 'module_param(pixie_enable, uint, 0644);' "$source_file"
 grep -Fq 'module_param(pixie_max_gain_pct, uint, 0644);' "$source_file"
 grep -Fq 'module_param(pixie_probe_max_gain_pct, uint, 0644);' "$source_file"
@@ -304,13 +309,14 @@ grep -Fq 'static void bbr_reset_pixie_feedback(struct sock *sk)' "$source_file"
 grep -Fq 'static u32 bbr_u32_add_sat(u32 value, u32 delta)' "$source_file"
 grep -Fq '#define BBR_PIXIE_MAX_RTTS 4' "$source_file"
 grep -Fq '#define BBR_PIXIE_MIN_SAMPLES 32' "$source_file"
+grep -Fq '#define BBR_PIXIE_WEIGHT_MAX 15U' "$source_file"
 grep -Fq '#define BBR_PIXIE_DEADBAND_DENOM 200' "$source_file"
 grep -Fq '#define BBR_PIXIE_COOLDOWN_MAX 15U' "$source_file"
-grep -Fq 'if (bbr->mode != BBR_PROBE_BW)' "$source_file"
+grep -Fq 'if (bbr->mode != BBR_PROBE_BW || bbr->pixie_cooldown)' "$source_file"
 grep -Fq 'if (state == TCP_CA_Loss && rs->losses > 0)' "$source_file"
 grep -Fq 'bbr_enter_pixie_cooldown(sk,' "$source_file"
 grep -Fq '!bbr_bw_recently_grew(bbr)' "$source_file"
-! grep -Fq 'rs->is_app_limited ||' "$source_file"
+grep -Fq 'if (bw > (u64)prev_bw + (prev_bw >> 4))' "$source_file"
 grep -Fq 'bbr_probe_rtt_cwnd(sk)));' "$source_file"
 grep -Fq 'tcp_packets_in_flight(tp) <= bbr_probe_rtt_cwnd(sk))' "$source_file"
 grep -Fq 'gain = bbr_effective_pacing_gain(sk, gain);' "$source_file"
@@ -341,7 +347,7 @@ grep -Fqx 'BBR_PIXIE_FEEDBACK_ENTRY_RTTS=1' "$provenance_file"
 grep -Fqx 'BBR_PIXIE_FEEDBACK_EXIT_RTTS=4' "$provenance_file"
 grep -Fqx 'BBR_PIXIE_MIN_SAMPLES=32' "$provenance_file"
 grep -Fqx 'BBR_PIXIE_DEADBAND_BPS=50' "$provenance_file"
-grep -Fqx 'BBR_PIXIE_FEEDBACK_WINDOW=adaptive_hysteresis_q12_probe_bw_rounds' "$provenance_file"
+grep -Fqx 'BBR_PIXIE_FEEDBACK_WINDOW=adaptive_hysteresis_weighted_q11_probe_bw_rounds' "$provenance_file"
 grep -Fqx 'BBR_PIXIE_MAX_GAIN_PERCENT=150' "$provenance_file"
 grep -Fqx 'BBR_PIXIE_PROBE_MAX_GAIN_PERCENT=175' "$provenance_file"
 grep -Fqx 'BBR_PIXIE_CWND_MAX_GAIN_PERCENT=250' "$provenance_file"

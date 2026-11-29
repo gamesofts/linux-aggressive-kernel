@@ -191,8 +191,8 @@ new_state = '''\tu32     mode:3,\t\t     /* current bbr_mode in state machine */
 \t\tpixie_round_count:3, /* valid completed feedback rounds */
 \t\tpixie_gain_cached:10,/* cached Pixie gain in [256..384] */
 \t\tpixie_cooldown:4,    /* remaining cooldown RTTs after RTO/collapse */
-\t\tunused:2;
-\tu32\tpixie_rounds[2];  /* four packed completed feedback rounds */
+\t\tbw_growth_rtts:2;    /* recent >6.25% max-bw growth window */
+\tu32\tpixie_rounds[2];  /* four packed weighted Q11 feedback rounds */
 \tu32\tpixie_round_acked;   /* ACKed packets in current round */
 \tu32\tpixie_round_lost;    /* lost packets in current round */
 '''
@@ -219,9 +219,12 @@ static u32 bbr_u32_add_sat(u32 value, u32 delta)
 
 #define BBR_PIXIE_MAX_RTTS 4
 #define BBR_PIXIE_MIN_SAMPLES 32
-#define BBR_PIXIE_LOSS_SCALE 12
+#define BBR_PIXIE_LOSS_SCALE 11
 #define BBR_PIXIE_LOSS_UNIT (1U << BBR_PIXIE_LOSS_SCALE)
 #define BBR_PIXIE_LOSS_MASK (BBR_PIXIE_LOSS_UNIT - 1)
+#define BBR_PIXIE_WEIGHT_SHIFT 11
+#define BBR_PIXIE_WEIGHT_MASK 0xfU
+#define BBR_PIXIE_WEIGHT_MAX 15U
 #define BBR_PIXIE_ROUND_VALID (1U << 15)
 #define BBR_PIXIE_DEADBAND_DENOM 200
 #define BBR_PIXIE_COOLDOWN_MAX 15U
@@ -280,8 +283,7 @@ static bool bbr_has_standing_queue(const struct sock *sk)
 
 static bool bbr_bw_recently_grew(const struct bbr *bbr)
 {
-\treturn bbr->bw.s[0].v > 0 &&
-\t       (u32)(bbr->rtt_cnt - bbr->bw.s[0].t) <= 1U;
+\treturn bbr->bw_growth_rtts > 0;
 }
 
 static bool bbr_pixie_rtt_emergency(const struct sock *sk)
@@ -312,6 +314,10 @@ static void bbr_pixie_set_round(struct bbr *bbr, u32 index, u16 value)
 \t*word = (*word & ~mask) | ((u32)value << shift);
 }
 
+/* Clear Pixie loss history and cached gain without disturbing an active
+ * post-RTO/collapse cooldown, so idle restarts on app-limited sockets cannot
+ * bypass cooldown protection.
+ */
 static void bbr_reset_pixie_feedback(struct sock *sk)
 {
 \tstruct bbr *bbr = inet_csk_ca(sk);
@@ -322,7 +328,7 @@ static void bbr_reset_pixie_feedback(struct sock *sk)
 \tbbr->pixie_round_head = 0;
 \tbbr->pixie_round_count = 0;
 \tbbr->pixie_gain_cached = BBR_UNIT;
-\tbbr->pixie_cooldown = 0;
+\tbbr->bw_growth_rtts = 0;
 \tbbr->pixie_round_acked = 0;
 \tbbr->pixie_round_lost = 0;
 }
@@ -330,51 +336,66 @@ static void bbr_reset_pixie_feedback(struct sock *sk)
 static void bbr_enter_pixie_cooldown(struct sock *sk, u32 rtts)
 {
 \tstruct bbr *bbr = inet_csk_ca(sk);
+\tu32 bounded = min_t(u32, rtts, BBR_PIXIE_COOLDOWN_MAX);
 
 \tbbr_reset_pixie_feedback(sk);
-\tbbr->pixie_cooldown = min_t(u32, rtts, BBR_PIXIE_COOLDOWN_MAX);
+\tbbr->pixie_cooldown = max_t(u32, bbr->pixie_cooldown, bounded);
 }
 
-/* Encode one completed ProbeBW RTT in a 16-bit Q12 loss-ratio bucket.
- * Undersized rounds (< BBR_PIXIE_MIN_SAMPLES) are ignored so keepalive or
- * sparse interactive traffic cannot evict loaded rounds. Losses below the
- * 0.5% deadband are treated as clean to prevent single-packet noise on
- * high-BDP paths from locking compensation on.
+/* Encode one completed ProbeBW RTT in a 16-bit weighted Q11 loss bucket:
+ *   bit  15:    valid marker
+ *   bits 11..14: capped sample weight in [1..15] (total / 32 packets, cap 480)
+ *   bits  0..10: Q11 loss ratio in [0..2047] (~0.05% resolution)
+ * Undersized rounds (< BBR_PIXIE_MIN_SAMPLES) return 0 so callers keep
+ * accumulating sparse traffic until a 32-packet bucket is formed. Losses below
+ * the 0.5% deadband are recorded as clean (0) with their real sample weight.
  */
 static u16 bbr_pixie_pack_round(u32 acked, u32 lost)
 {
 \tu64 total = (u64)acked + lost;
-\tu32 loss_q12;
+\tu32 weight, loss_q11;
 
 \tif (total < BBR_PIXIE_MIN_SAMPLES)
 \t\treturn 0;
+\tweight = clamp_t(u64, total >> 5, 1ULL, BBR_PIXIE_WEIGHT_MAX);
 \tif (!lost || (u64)lost * BBR_PIXIE_DEADBAND_DENOM < total)
-\t\treturn BBR_PIXIE_ROUND_VALID;
-\tloss_q12 = div64_u64((u64)lost * BBR_PIXIE_LOSS_UNIT + total / 2, total);
-\tif (!loss_q12)
-\t\tloss_q12 = 1;
-\tif (loss_q12 >= BBR_PIXIE_LOSS_UNIT)
-\t\tloss_q12 = BBR_PIXIE_LOSS_UNIT - 1;
-\treturn (u16)(BBR_PIXIE_ROUND_VALID | loss_q12);
+\t\treturn (u16)(BBR_PIXIE_ROUND_VALID |
+\t\t\t     (weight << BBR_PIXIE_WEIGHT_SHIFT));
+\tloss_q11 = div64_u64((u64)lost * BBR_PIXIE_LOSS_UNIT + total / 2, total);
+\tif (!loss_q11)
+\t\tloss_q11 = 1;
+\tif (loss_q11 >= BBR_PIXIE_LOSS_UNIT)
+\t\tloss_q11 = BBR_PIXIE_LOSS_UNIT - 1;
+\treturn (u16)(BBR_PIXIE_ROUND_VALID |
+\t\t     (weight << BBR_PIXIE_WEIGHT_SHIFT) | loss_q11);
 }
 
 static void bbr_pixie_collect_rounds(const struct bbr *bbr, u32 rounds,
-\t\t\t\t     u32 *valid_rounds, u32 *loss_sum)
+\t\t\t\t     u32 *valid_rounds, u32 *weight_sum,
+\t\t\t\t     u32 *loss_sum)
 {
 \tu32 i;
 
 \t*valid_rounds = 0;
+\t*weight_sum = 0;
 \t*loss_sum = 0;
 \trounds = min(rounds, (u32)bbr->pixie_round_count);
 \tfor (i = 0; i < rounds; i++) {
 \t\tu32 index = (bbr->pixie_round_head - i) &
 \t\t\t    (BBR_PIXIE_MAX_RTTS - 1);
 \t\tu16 packed = bbr_pixie_get_round(bbr, index);
+\t\tu32 weight, loss_q11;
 
 \t\tif (!(packed & BBR_PIXIE_ROUND_VALID))
 \t\t\tcontinue;
+\t\tweight = (packed >> BBR_PIXIE_WEIGHT_SHIFT) &
+\t\t\t BBR_PIXIE_WEIGHT_MASK;
+\t\tif (!weight)
+\t\t\tweight = 1;
+\t\tloss_q11 = packed & BBR_PIXIE_LOSS_MASK;
 \t\t(*valid_rounds)++;
-\t\t*loss_sum += packed & BBR_PIXIE_LOSS_MASK;
+\t\t*weight_sum += weight;
+\t\t*loss_sum += weight * loss_q11;
 \t}
 }
 
@@ -383,7 +404,7 @@ static void bbr_pixie_collect_rounds(const struct bbr *bbr, u32 rounds,
  */
 static void bbr_pixie_recompute_gain(struct bbr *bbr)
 {
-\tu32 valid_rounds, loss_sum, denom, gain;
+\tu32 valid_rounds, weight_sum, loss_sum, denom, gain;
 \tu32 max_gain = bbr_pixie_max_gain_units();
 
 \tif (!bbr->pixie_active || !bbr->pixie_round_count) {
@@ -391,12 +412,12 @@ static void bbr_pixie_recompute_gain(struct bbr *bbr)
 \t\treturn;
 \t}
 \tbbr_pixie_collect_rounds(bbr, BBR_PIXIE_MAX_RTTS,
-\t\t\t\t &valid_rounds, &loss_sum);
-\tif (!valid_rounds || !loss_sum) {
+\t\t\t\t &valid_rounds, &weight_sum, &loss_sum);
+\tif (!valid_rounds || !weight_sum || !loss_sum) {
 \t\tbbr->pixie_gain_cached = BBR_UNIT;
 \t\treturn;
 \t}
-\tdenom = valid_rounds * BBR_PIXIE_LOSS_UNIT;
+\tdenom = weight_sum * BBR_PIXIE_LOSS_UNIT;
 \tif (loss_sum >= denom) {
 \t\tbbr->pixie_gain_cached = max_gain;
 \t\treturn;
@@ -407,7 +428,7 @@ static void bbr_pixie_recompute_gain(struct bbr *bbr)
 
 static void bbr_pixie_update_active(struct bbr *bbr)
 {
-\tu32 valid_rounds, loss_sum;
+\tu32 valid_rounds, weight_sum, loss_sum;
 
 \tif (!bbr->pixie_round_count) {
 \t\tbbr->pixie_active = 0;
@@ -416,7 +437,8 @@ static void bbr_pixie_update_active(struct bbr *bbr)
 \t}
 \tif (!bbr->pixie_active) {
 \t\t/* Enter quickly from the newest complete ProbeBW RTT. */
-\t\tbbr_pixie_collect_rounds(bbr, 1, &valid_rounds, &loss_sum);
+\t\tbbr_pixie_collect_rounds(bbr, 1, &valid_rounds,
+\t\t\t\t\t &weight_sum, &loss_sum);
 \t\tif (valid_rounds && loss_sum)
 \t\t\tbbr->pixie_active = 1;
 \t\tbbr_pixie_recompute_gain(bbr);
@@ -426,14 +448,18 @@ static void bbr_pixie_update_active(struct bbr *bbr)
 \t/* Exit only after four complete RTTs remain below the deadband. */
 \tif (bbr->pixie_round_count >= BBR_PIXIE_MAX_RTTS) {
 \t\tbbr_pixie_collect_rounds(bbr, BBR_PIXIE_MAX_RTTS,
-\t\t\t\t\t &valid_rounds, &loss_sum);
+\t\t\t\t\t &valid_rounds, &weight_sum, &loss_sum);
 \t\tif (valid_rounds >= BBR_PIXIE_MAX_RTTS && !loss_sum)
 \t\t\tbbr->pixie_active = 0;
 \t}
 \tbbr_pixie_recompute_gain(bbr);
 }
 
-static void bbr_pixie_store_completed_round(struct sock *sk)
+/* Returns true when the accumulated round counters were consumed (stored or
+ * reset by emergency loss), and false when undersized so sparse traffic keeps
+ * accumulating across rounds and eventually ages out stale gain.
+ */
+static bool bbr_pixie_store_completed_round(struct sock *sk)
 {
 \tstruct bbr *bbr = inet_csk_ca(sk);
 \tu32 acked = bbr->pixie_round_acked;
@@ -453,12 +479,12 @@ static void bbr_pixie_store_completed_round(struct sock *sk)
 
 \t\tbbr_enter_pixie_cooldown(
 \t\t\tsk, cooldown >= 2U ? (cooldown >> 1) : cooldown);
-\t\treturn;
+\t\treturn true;
 \t}
 
 \tpacked = bbr_pixie_pack_round(acked, lost);
 \tif (!packed)
-\t\treturn;
+\t\treturn false;
 \tif (bbr->pixie_round_count)
 \t\tbbr->pixie_round_head = (bbr->pixie_round_head + 1) &
 \t\t\t\t\t(BBR_PIXIE_MAX_RTTS - 1);
@@ -466,6 +492,7 @@ static void bbr_pixie_store_completed_round(struct sock *sk)
 \tif (bbr->pixie_round_count < BBR_PIXIE_MAX_RTTS)
 \t\tbbr->pixie_round_count++;
 \tbbr_pixie_update_active(bbr);
+\treturn true;
 }
 
 /* O(1) hot-path read of the cached Pixie loss-compensation multiplier. */
@@ -483,7 +510,9 @@ static u32 bbr_pixie_gain(const struct sock *sk)
 /* Apply phase-aware Pixie pacing compensation:
  * - STARTUP, DRAIN, and PROBE_RTT never stack Pixie (prevents 4.33x startup
  *   overflows and min_rtt measurement distortion).
- * - During post-RTO / collapse cooldown, Probe spikes are paused at 1.0x.
+ * - During post-RTO / collapse cooldown, Probe spikes are paused at 1.0x and
+ *   unqueued Drain also stays at 1.0x (while still draining at 0.625x if a
+ *   standing queue remains).
  * - ProbeBW Drain drops Pixie to pure 0.625x when standing queue exists
  *   (srtt > 1.125 * min_rtt), while keeping early compensated exit on clean
  *   random-loss paths.
@@ -498,8 +527,13 @@ static int bbr_effective_pacing_gain(const struct sock *sk, int gain)
 
 \tif (bbr->mode != BBR_PROBE_BW)
 \t\treturn gain;
-\tif (bbr->pixie_cooldown && gain > BBR_UNIT)
-\t\treturn BBR_UNIT;
+\tif (bbr->pixie_cooldown) {
+\t\tif (gain > BBR_UNIT)
+\t\t\treturn BBR_UNIT;
+\t\tif (gain < BBR_UNIT && !bbr_has_standing_queue(sk))
+\t\t\treturn BBR_UNIT;
+\t\treturn gain;
+\t}
 \tif (gain < BBR_UNIT && bbr_has_standing_queue(sk))
 \t\treturn gain;
 \tpixie = bbr_pixie_gain(sk);
@@ -713,21 +747,29 @@ static void bbr_update_pixie_feedback(struct sock *sk,
 {
 \tstruct bbr *bbr = inet_csk_ca(sk);
 
+\tif (bbr->round_start) {
+\t\tif (bbr->bw_growth_rtts)
+\t\t\tbbr->bw_growth_rtts--;
+\t\tif (bbr->pixie_cooldown) {
+\t\t\tbbr->pixie_cooldown--;
+\t\t\tbbr->pixie_round_acked = 0;
+\t\t\tbbr->pixie_round_lost = 0;
+\t\t}
+\t}
 \t/* Ignore STARTUP/DRAIN queue-overflow losses and PROBE_RTT low-flight
 \t * rounds so self-inflicted overshoot or min-RTT dips cannot poison the
 \t * four-RTT loss-compensation history.
 \t */
-\tif (bbr->mode != BBR_PROBE_BW) {
+\tif (bbr->mode != BBR_PROBE_BW || bbr->pixie_cooldown) {
 \t\tbbr->pixie_round_acked = 0;
 \t\tbbr->pixie_round_lost = 0;
 \t\treturn;
 \t}
-\t/* The ACK that starts a new BBR round belongs to the new round. */
-\tif (bbr->round_start) {
-\t\tif (bbr->pixie_cooldown)
-\t\t\tbbr->pixie_cooldown--;
-\t\telse
-\t\t\tbbr_pixie_store_completed_round(sk);
+\t/* The ACK that starts a new BBR round belongs to the new round.
+\t * Undersized rounds (< BBR_PIXIE_MIN_SAMPLES) keep accumulating so
+\t * sparse non-idle streams still age out stale loss history.
+\t */
+\tif (bbr->round_start && bbr_pixie_store_completed_round(sk)) {
 \t\tbbr->pixie_round_acked = 0;
 \t\tbbr->pixie_round_lost = 0;
 \t}
@@ -755,6 +797,24 @@ source = replace_once(
     "\tbbr_update_pixie_feedback(sk, rs);",
     "BBRv1 policer sampling call",
 )
+source = replace_once(
+    source,
+    '''\tif (!rs->is_app_limited || bw >= bbr_max_bw(sk)) {
+\t\t/* Incorporate new sample into our max bw filter. */
+\t\tminmax_running_max(&bbr->bw, bbr_bw_rtts, bbr->rtt_cnt, bw);
+\t}
+''',
+    '''\tif (!rs->is_app_limited || bw >= bbr_max_bw(sk)) {
+\t\tu32 prev_bw = bbr_max_bw(sk);
+
+\t\t/* Incorporate new sample into our max bw filter. */
+\t\tminmax_running_max(&bbr->bw, bbr_bw_rtts, bbr->rtt_cnt, bw);
+\t\tif (bw > (u64)prev_bw + (prev_bw >> 4))
+\t\t\tbbr->bw_growth_rtts = 2;
+\t}
+''',
+    "BBRv1 max-bw growth tracking",
+)
 
 new_recovery = '''static bool bbr_set_cwnd_to_recover_or_restore(
 \tstruct sock *sk, const struct rate_sample *rs, u32 acked, u32 *new_cwnd)
@@ -766,11 +826,16 @@ new_recovery = '''static bool bbr_set_cwnd_to_recover_or_restore(
 
 \t/* Pixie compensation owns normal SACK recovery so steady evening loss
 \t * does not throttle throughput. Only during active RTO loss recovery
-\t * (TCP_CA_Loss) do we subtract newly lost packets from cwnd to avoid
-\t * cascading lost-retransmit timeouts.
+\t * (TCP_CA_Loss) do we subtract newly lost packets from cwnd and hold
+\t * that reduction for this ACK to avoid cascading lost-retransmit RTOs.
 \t */
-\tif (state == TCP_CA_Loss && rs->losses > 0)
+\tif (state == TCP_CA_Loss && rs->losses > 0) {
 \t\tcwnd = cwnd > (u32)rs->losses ? cwnd - (u32)rs->losses : 1;
+\t\tbbr->prev_ca_state = state;
+\t\tbbr->packet_conservation = 0;
+\t\t*new_cwnd = cwnd;
+\t\treturn true;
+\t}
 \tif (prev_state >= TCP_CA_Recovery && state < TCP_CA_Recovery)
 \t\tcwnd = max(cwnd, bbr->prior_cwnd);
 \tbbr->prev_ca_state = state;
@@ -911,6 +976,7 @@ source = replace_once(
 \tbbr->has_seen_rtt = 0;
 ''',
     '''\tminmax_reset(&bbr->bw, bbr->rtt_cnt, 0);  /* init max bw to 0 */
+\tbbr->pixie_cooldown = 0;
 \tbbr_reset_pixie_feedback(sk);
 
 \tbbr->has_seen_rtt = 0;
@@ -982,6 +1048,7 @@ for required in [
     "BBR_UNIT * 5 / 8,\t/* drain queue symmetrically even under Pixie cap */",
     "pixie_gain_cached:10",
     "pixie_cooldown:4",
+    "bw_growth_rtts:2",
     "module_param(pixie_enable, uint, 0644);",
     "module_param(pixie_max_gain_pct, uint, 0644);",
     "module_param(pixie_probe_max_gain_pct, uint, 0644);",
@@ -1005,6 +1072,7 @@ for required in [
     "bbr_u32_add_sat",
     "BBR_PIXIE_MAX_RTTS",
     "BBR_PIXIE_MIN_SAMPLES",
+    "BBR_PIXIE_WEIGHT_MAX",
     "BBR_PIXIE_DEADBAND_DENOM",
     "BBR_PIXIE_COOLDOWN_MAX",
     "bbr_pixie_pack_round",
@@ -1038,7 +1106,7 @@ if provenance_path:
         "BBR_PIXIE_FEEDBACK_EXIT_RTTS=4\n"
         "BBR_PIXIE_MIN_SAMPLES=32\n"
         "BBR_PIXIE_DEADBAND_BPS=50\n"
-        "BBR_PIXIE_FEEDBACK_WINDOW=adaptive_hysteresis_q12_probe_bw_rounds\n"
+        "BBR_PIXIE_FEEDBACK_WINDOW=adaptive_hysteresis_weighted_q11_probe_bw_rounds\n"
         "BBR_PIXIE_MAX_GAIN_PERCENT=150\n"
         "BBR_PIXIE_PROBE_MAX_GAIN_PERCENT=175\n"
         "BBR_PIXIE_CWND_MAX_GAIN_PERCENT=250\n"
@@ -1061,5 +1129,6 @@ if provenance_path:
 print(
     "Applied aggressive BBRv1 tuning: 0.5*BDP PROBE_RTT (15s), "
     "12.5% STARTUP growth, growth-aware 1.50x/0.625x ProbeBW with pure standing-queue "
-    "drain, RTO/collapse Pixie cooldown, emergency guards, and runtime module_param knobs."
+    "drain, weighted Q11 Pixie feedback, RTO/collapse cooldown, emergency guards, "
+    "and runtime module_param knobs."
 )
