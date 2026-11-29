@@ -347,8 +347,11 @@ expected_tuning = {
     "revision": 5, "bw_rtts": 10, "feedback_entry_rtts": 1,
     "feedback_exit_rtts": 4, "min_samples": 32, "max_gain_percent": 150,
     "lt_loss_thresh": 96, "lt_bw_max_rtts": 24,
+    "fq_default_plimit": 32768, "fq_default_flow_plimit": 2000,
+    "fq_default_buckets": 4096,
 }
-if algorithm.get("tuning") != expected_tuning:
+tuning = algorithm.get("tuning")
+if not isinstance(tuning, dict) or any(tuning.get(k) != v for k, v in expected_tuning.items()):
     raise SystemExit("Unsupported BBRv1 Pixie tuning")
 for field in ["source_sha256", "built_source_sha256", "linux_source_sha256", "recipe_sha256", "build_sha256"]:
     if not re.fullmatch(r"[0-9a-f]{64}", algorithm.get(field, "")):

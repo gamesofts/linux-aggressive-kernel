@@ -5,8 +5,10 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[1]
 workflow = (root / ".github/workflows/build-aggressive-kernel.yml").read_text()
 installer = (root / "kernel.sh").read_text()
+installer_proxy = (root / "kernel-jsdelivr.sh").read_text()
 config = (root / "scripts/prepare-kernel-config.sh").read_text()
 patcher = (root / "scripts/apply-aggressive-bbr.py").read_text()
+fq_patcher = (root / "scripts/apply-fq-tuning.py").read_text()
 metadata = (root / "metadata/aggressive-bbr.env").read_text()
 resolver = (root / "scripts/resolve-stable-kernel.sh").read_text()
 
@@ -25,6 +27,13 @@ for required in [
     assert required in patcher
 
 for required in [
+    "FQ_DEFAULT_PLIMIT=32768",
+    "FQ_DEFAULT_FLOW_PLIMIT=2000",
+    "FQ_DEFAULT_BUCKETS=4096",
+]:
+    assert required in fq_patcher
+
+for required in [
     "PROFILE_NAME=linux-aggressive-bbr-v1",
     "BBR_TUNING_REVISION=5",
     "BBR_BW_RTTS=10",
@@ -32,6 +41,9 @@ for required in [
     "BBR_PIXIE_FEEDBACK_EXIT_RTTS=4",
     "BBR_PIXIE_MIN_SAMPLES=32",
     "BBR_PIXIE_MAX_GAIN_PERCENT=150",
+    "FQ_DEFAULT_PLIMIT=32768",
+    "FQ_DEFAULT_FLOW_PLIMIT=2000",
+    "FQ_DEFAULT_BUCKETS=4096",
 ]:
     assert required in metadata
 
@@ -128,7 +140,9 @@ for required in [
     'LOCALVERSION: -aggressive',
     'metadata/aggressive-bbr.env',
     'scripts/apply-aggressive-bbr.py',
+    'scripts/apply-fq-tuning.py',
     'scripts/resolve-stable-kernel.sh',
+    'Apply high-BDP fq qdisc defaults',
     'Compile Aggressive BBR with GCC',
     'Compile Aggressive BBR with Clang',
     'Build DEB packages',
@@ -140,11 +154,14 @@ for required in [
 ]:
     assert required in workflow
 
-# Manifest generation consumes three different classes of build metadata:
-# static tuning revision/profile, source provenance, and actual patch output.
-# Keep all three sources explicit so `set -u` cannot expose a missing variable
-# only after the expensive kernel package builds have completed.
-assert "source metadata/aggressive-bbr.env\n          source build/linux-source-provenance.env\n          source build/bbr-tuning.env" in workflow
+# Manifest generation consumes all provenance sources explicitly so `set -u`
+# cannot fail only after expensive kernel builds complete.
+assert (
+    "source metadata/aggressive-bbr.env\n"
+    "          source build/linux-source-provenance.env\n"
+    "          source build/bbr-tuning.env\n"
+    "          source build/fq-tuning.env"
+) in workflow
 
 # Package-content validation runs under `set -o pipefail`. Do not use `grep -q`
 # on a package-reader pipeline: it exits after the first match, closes the pipe
@@ -152,6 +169,7 @@ assert "source metadata/aggressive-bbr.env\n          source build/linux-source-
 assert 'dpkg-deb --contents "$image_deb" | grep -q' not in workflow
 assert 'rpm -qpl "$rpm_file" | grep -q' not in workflow
 assert '| grep -q' not in installer
+assert '| grep -q' not in installer_proxy
 
 # Release image packages are identified by their actual contents and architecture,
 # not by distro-specific filename or package-name assumptions.
