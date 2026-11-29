@@ -14,15 +14,43 @@ resolver = (root / "scripts/resolve-stable-kernel.sh").read_text()
 
 for required in [
     "bbr_pixie_gain",
-    "bbr_apply_pixie_gain",
+    "bbr_pixie_recompute_gain",
+    "bbr_effective_pacing_gain",
+    "bbr_effective_cwnd_gain",
+    "bbr_has_standing_queue",
+    "bbr_bw_recently_grew",
+    "bbr_pixie_rtt_emergency",
+    "bbr_enter_pixie_cooldown",
+    "bbr_bdp_raw",
+    "bbr_inflight_raw",
+    "bbr_probe_rtt_cwnd",
     "bbr_update_pixie_feedback",
     "bbr_reset_pixie_feedback",
     "bbr_u32_add_sat",
-    "bbr_pixie_max_gain",
+    "pixie_cooldown:4",
+    "module_param(pixie_enable, uint, 0644);",
+    "module_param(pixie_max_gain_pct, uint, 0644);",
+    "module_param(pixie_probe_max_gain_pct, uint, 0644);",
+    "module_param(pixie_cwnd_max_gain_pct, uint, 0644);",
+    "module_param(pixie_rto_cooldown_rtts, uint, 0644);",
+    "module_param(pixie_emergency_rtt_pct, uint, 0644);",
+    "module_param(pixie_emergency_loss_pct, uint, 0644);",
+    "BBR_MIN_RTT_WIN_SEC=15",
+    "BBR_PROBE_RTT_CWND_GAIN_PERCENT=50",
+    "BBR_PROBE_BW_DRAIN_PERCENT=62",
     "BBR_PIXIE_FEEDBACK_ENTRY_RTTS=1",
     "BBR_PIXIE_FEEDBACK_EXIT_RTTS=4",
     "BBR_PIXIE_MIN_SAMPLES=32",
+    "BBR_PIXIE_DEADBAND_BPS=50",
     "BBR_PIXIE_MAX_GAIN_PERCENT=150",
+    "BBR_PIXIE_PROBE_MAX_GAIN_PERCENT=175",
+    "BBR_PIXIE_CWND_MAX_GAIN_PERCENT=250",
+    "BBR_PIXIE_RTO_COOLDOWN_RTTS=8",
+    "BBR_PIXIE_EMERGENCY_RTT_PERCENT=200",
+    "BBR_PIXIE_EMERGENCY_LOSS_PERCENT=40",
+    "BBR_PIXIE_RUNTIME_PARAMS=1",
+    "BBR_PIXIE_PROBE_DURATION_GUARD=1",
+    "BBR_PIXIE_HOTPATH_CACHED=1",
 ]:
     assert required in patcher
 
@@ -35,12 +63,21 @@ for required in [
 
 for required in [
     "PROFILE_NAME=linux-aggressive-bbr-v1",
-    "BBR_TUNING_REVISION=5",
     "BBR_BW_RTTS=10",
+    "BBR_MIN_RTT_WIN_SEC=15",
+    "BBR_PROBE_RTT_CWND_GAIN_PERCENT=50",
+    "BBR_PROBE_BW_GAIN_PERCENT=150",
+    "BBR_PROBE_BW_DRAIN_PERCENT=62",
     "BBR_PIXIE_FEEDBACK_ENTRY_RTTS=1",
     "BBR_PIXIE_FEEDBACK_EXIT_RTTS=4",
     "BBR_PIXIE_MIN_SAMPLES=32",
+    "BBR_PIXIE_DEADBAND_BPS=50",
     "BBR_PIXIE_MAX_GAIN_PERCENT=150",
+    "BBR_PIXIE_PROBE_MAX_GAIN_PERCENT=175",
+    "BBR_PIXIE_CWND_MAX_GAIN_PERCENT=250",
+    "BBR_PIXIE_RTO_COOLDOWN_RTTS=8",
+    "BBR_PIXIE_EMERGENCY_RTT_PERCENT=200",
+    "BBR_PIXIE_EMERGENCY_LOSS_PERCENT=40",
     "FQ_DEFAULT_PLIMIT=32768",
     "FQ_DEFAULT_FLOW_PLIMIT=2000",
     "FQ_DEFAULT_BUCKETS=4096",
@@ -178,28 +215,16 @@ assert "== kernel" not in workflow
 assert 'kernel_release="$(make -s -C build/linux LLVM=1 kernelrelease)"' in workflow
 assert 'kernel_release="${UPSTREAM_KERNEL_VERSION}${LOCALVERSION}"' not in workflow
 
-assert 'KERNEL_REPO="${KERNEL_REPO:-gamesofts/linux-aggressive-kernel}"' in installer
-assert 'readonly SYSCTL_FILE="/etc/sysctl.d/99-sysctl.conf"' in installer
-assert "PACKAGE_SYSTEM=deb" in installer
-assert "PACKAGE_SYSTEM=rpm" in installer
-assert "dpkg-deb" in installer
-assert "rpm -qp" in installer
-assert "remove_old_deb_kernels" in installer
-assert "remove_old_rpm_kernels" in installer
-assert '(manifest.get("schema"), manifest.get("profile")) != (2, "linux-aggressive-bbr-v1")' in installer
-assert 'if not re.fullmatch(r"[0-9]+\\.[0-9]+(?:\\.[0-9]+)?", upstream_version):' in installer
-assert 'f"{upstream_version}.0" if upstream_version.count(".") == 1 else upstream_version' in installer
-assert "if kernel_release != expected_kernel_release:" in installer
+# Release notes contain Markdown code spans (e.g. `ss -tin`, `/sys/module/...`).
+# Never generate them with an unquoted shell heredoc where backticks execute commands.
+assert "cat > build/release-notes.md <<EOF" not in workflow
+assert "python3 - <<'PY'" in workflow
+assert 'Path("build/release-notes.md").write_text(' in workflow
 
-sysctl_match = re.search(
-    r"cat > \"\$SYSCTL_FILE\" <<'SYSCTL'\n(.*?)\nSYSCTL",
-    installer,
-    re.S,
-)
-assert sysctl_match
-assert sysctl_match.group(1).splitlines() == [
+expected_sysctl = [
     "net.core.default_qdisc = fq",
     "net.ipv4.tcp_congestion_control = bbr",
+    "net.ipv4.tcp_notsent_lowat = 131072",
     "net.core.rmem_max = 67108864",
     "net.core.wmem_max = 67108864",
     "net.ipv4.tcp_rmem = 4096 1048576 67108864",
@@ -212,5 +237,27 @@ assert sysctl_match.group(1).splitlines() == [
     "net.ipv4.tcp_mtu_probing = 1",
     "net.ipv4.tcp_ecn = 0",
 ]
+
+for script_text in (installer, installer_proxy):
+    assert 'KERNEL_REPO="${KERNEL_REPO:-gamesofts/linux-aggressive-kernel}"' in script_text
+    assert 'readonly SYSCTL_FILE="/etc/sysctl.d/99-sysctl.conf"' in script_text
+    assert "PACKAGE_SYSTEM=deb" in script_text
+    assert "PACKAGE_SYSTEM=rpm" in script_text
+    assert "dpkg-deb" in script_text
+    assert "rpm -qp" in script_text
+    assert "remove_old_deb_kernels" in script_text
+    assert "remove_old_rpm_kernels" in script_text
+    assert '(manifest.get("schema"), manifest.get("profile")) != (2, "linux-aggressive-bbr-v1")' in script_text
+    assert 'if not re.fullmatch(r"[0-9]+\\.[0-9]+(?:\\.[0-9]+)?", upstream_version):' in script_text
+    assert 'f"{upstream_version}.0" if upstream_version.count(".") == 1 else upstream_version' in script_text
+    assert "if kernel_release != expected_kernel_release:" in script_text
+
+    sysctl_match = re.search(
+        r"cat > \"\$SYSCTL_FILE\" <<'SYSCTL'\n(.*?)\nSYSCTL",
+        script_text,
+        re.S,
+    )
+    assert sysctl_match
+    assert sysctl_match.group(1).splitlines() == expected_sysctl
 
 print("Linux Aggressive Kernel project contracts: ok")

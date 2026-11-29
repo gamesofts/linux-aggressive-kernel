@@ -67,12 +67,21 @@ jobs:
           source metadata/aggressive-bbr.env
 
           [[ "$PROFILE_NAME" == linux-aggressive-bbr-v1 ]]
-          [[ "$BBR_TUNING_REVISION" == 5 ]]
           [[ "$BBR_BW_RTTS" == 10 ]]
+          [[ "$BBR_MIN_RTT_WIN_SEC" == 15 ]]
+          [[ "$BBR_PROBE_RTT_CWND_GAIN_PERCENT" == 50 ]]
+          [[ "$BBR_PROBE_BW_GAIN_PERCENT" == 150 ]]
+          [[ "$BBR_PROBE_BW_DRAIN_PERCENT" == 62 ]]
           [[ "$BBR_PIXIE_FEEDBACK_ENTRY_RTTS" == 1 ]]
           [[ "$BBR_PIXIE_FEEDBACK_EXIT_RTTS" == 4 ]]
           [[ "$BBR_PIXIE_MIN_SAMPLES" == 32 ]]
+          [[ "$BBR_PIXIE_DEADBAND_BPS" == 50 ]]
           [[ "$BBR_PIXIE_MAX_GAIN_PERCENT" == 150 ]]
+          [[ "$BBR_PIXIE_PROBE_MAX_GAIN_PERCENT" == 175 ]]
+          [[ "$BBR_PIXIE_CWND_MAX_GAIN_PERCENT" == 250 ]]
+          [[ "$BBR_PIXIE_RTO_COOLDOWN_RTTS" == 8 ]]
+          [[ "$BBR_PIXIE_EMERGENCY_RTT_PERCENT" == 200 ]]
+          [[ "$BBR_PIXIE_EMERGENCY_LOSS_PERCENT" == 40 ]]
           [[ "$BBR_LT_LOSS_THRESH" == 96 ]]
           [[ "$BBR_LT_BW_MAX_RTTS" == 24 ]]
           [[ "$FQ_DEFAULT_PLIMIT" == 32768 ]]
@@ -93,9 +102,16 @@ jobs:
           recipe_sha256=$(sha256sum "${recipe_files[@]}" | sha256sum | awk '{ print $1 }')
           build_sha256=$(
             printf '%s\n' \
-              "$BBR_TUNING_REVISION" "$BBR_BW_RTTS" \
+              "$BBR_BW_RTTS" \
+              "$BBR_MIN_RTT_WIN_SEC" "$BBR_PROBE_RTT_CWND_GAIN_PERCENT" \
+              "$BBR_PROBE_BW_GAIN_PERCENT" "$BBR_PROBE_BW_DRAIN_PERCENT" \
               "$BBR_PIXIE_FEEDBACK_ENTRY_RTTS" "$BBR_PIXIE_FEEDBACK_EXIT_RTTS" \
-              "$BBR_PIXIE_MIN_SAMPLES" "$BBR_PIXIE_MAX_GAIN_PERCENT" \
+              "$BBR_PIXIE_MIN_SAMPLES" "$BBR_PIXIE_DEADBAND_BPS" \
+              "$BBR_PIXIE_MAX_GAIN_PERCENT" "$BBR_PIXIE_PROBE_MAX_GAIN_PERCENT" \
+              "$BBR_PIXIE_CWND_MAX_GAIN_PERCENT" \
+              "$BBR_PIXIE_RTO_COOLDOWN_RTTS" \
+              "$BBR_PIXIE_EMERGENCY_RTT_PERCENT" \
+              "$BBR_PIXIE_EMERGENCY_LOSS_PERCENT" \
               "$BBR_LT_LOSS_THRESH" "$BBR_LT_BW_MAX_RTTS" \
               "$FQ_DEFAULT_PLIMIT" "$FQ_DEFAULT_FLOW_PLIMIT" "$FQ_DEFAULT_BUCKETS" \
               "$LINUX_SOURCE_SHA256" "$recipe_sha256" \
@@ -185,11 +201,24 @@ jobs:
             net/ipv4/tcp_bbr.c "$GITHUB_WORKSPACE/build/bbr-tuning.env"
           source "$GITHUB_WORKSPACE/build/bbr-tuning.env"
           [[ "$BBR_BW_RTTS" == 10 ]]
+          [[ "$BBR_MIN_RTT_WIN_SEC" == 15 ]]
+          [[ "$BBR_PROBE_RTT_CWND_GAIN_PERCENT" == 50 ]]
+          [[ "$BBR_PROBE_BW_GAIN_PERCENT" == 150 ]]
+          [[ "$BBR_PROBE_BW_DRAIN_PERCENT" == 62 ]]
           [[ "$BBR_PIXIE_FEEDBACK_ENTRY_RTTS" == 1 ]]
           [[ "$BBR_PIXIE_FEEDBACK_EXIT_RTTS" == 4 ]]
           [[ "$BBR_PIXIE_MIN_SAMPLES" == 32 ]]
-          [[ "$BBR_PIXIE_FEEDBACK_WINDOW" == adaptive_hysteresis_completed_rounds ]]
+          [[ "$BBR_PIXIE_DEADBAND_BPS" == 50 ]]
+          [[ "$BBR_PIXIE_FEEDBACK_WINDOW" == adaptive_hysteresis_q12_probe_bw_rounds ]]
           [[ "$BBR_PIXIE_MAX_GAIN_PERCENT" == 150 ]]
+          [[ "$BBR_PIXIE_PROBE_MAX_GAIN_PERCENT" == 175 ]]
+          [[ "$BBR_PIXIE_CWND_MAX_GAIN_PERCENT" == 250 ]]
+          [[ "$BBR_PIXIE_RTO_COOLDOWN_RTTS" == 8 ]]
+          [[ "$BBR_PIXIE_EMERGENCY_RTT_PERCENT" == 200 ]]
+          [[ "$BBR_PIXIE_EMERGENCY_LOSS_PERCENT" == 40 ]]
+          [[ "$BBR_PIXIE_RUNTIME_PARAMS" == 1 ]]
+          [[ "$BBR_PIXIE_PROBE_DURATION_GUARD" == 1 ]]
+          [[ "$BBR_PIXIE_HOTPATH_CACHED" == 1 ]]
           [[ "$BBR_PIXIE_IDLE_RESET" == 1 ]]
           [[ "$BBR_PIXIE_CWND_SATURATING_ARITHMETIC" == 1 ]]
           [[ "$BBR_PIXIE_CWND_GRADUAL_GROWTH" == 1 ]]
@@ -343,12 +372,21 @@ jobs:
             --arg built_source_sha256 "$BBR_TUNED_SOURCE_SHA256" \
             --arg fq_source_sha256 "$FQ_STOCK_SOURCE_SHA256" \
             --arg fq_built_source_sha256 "$FQ_TUNED_SOURCE_SHA256" \
-            --arg tuning_revision "$BBR_TUNING_REVISION" \
             --arg bw_rtts "$BBR_BW_RTTS" \
+            --arg min_rtt_win_sec "$BBR_MIN_RTT_WIN_SEC" \
+            --arg probe_rtt_cwnd_gain_percent "$BBR_PROBE_RTT_CWND_GAIN_PERCENT" \
+            --arg probe_bw_gain_percent "$BBR_PROBE_BW_GAIN_PERCENT" \
+            --arg probe_bw_drain_percent "$BBR_PROBE_BW_DRAIN_PERCENT" \
             --arg feedback_entry_rtts "$BBR_PIXIE_FEEDBACK_ENTRY_RTTS" \
             --arg feedback_exit_rtts "$BBR_PIXIE_FEEDBACK_EXIT_RTTS" \
             --arg min_samples "$BBR_PIXIE_MIN_SAMPLES" \
+            --arg deadband_bps "$BBR_PIXIE_DEADBAND_BPS" \
             --arg max_gain_percent "$BBR_PIXIE_MAX_GAIN_PERCENT" \
+            --arg probe_max_gain_percent "$BBR_PIXIE_PROBE_MAX_GAIN_PERCENT" \
+            --arg cwnd_max_gain_percent "$BBR_PIXIE_CWND_MAX_GAIN_PERCENT" \
+            --arg rto_cooldown_rtts "$BBR_PIXIE_RTO_COOLDOWN_RTTS" \
+            --arg emergency_rtt_percent "$BBR_PIXIE_EMERGENCY_RTT_PERCENT" \
+            --arg emergency_loss_percent "$BBR_PIXIE_EMERGENCY_LOSS_PERCENT" \
             --arg lt_loss_thresh "$BBR_LT_LOSS_THRESH" \
             --arg lt_bw_max_rtts "$BBR_LT_BW_MAX_RTTS" \
             --arg fq_default_plimit "$FQ_DEFAULT_PLIMIT" \
@@ -372,11 +410,21 @@ jobs:
                 qdisc_source_file: "net/sched/sch_fq.c",
                 qdisc_source_sha256: $fq_source_sha256, qdisc_built_source_sha256: $fq_built_source_sha256,
                 tuning: {
-                  revision: ($tuning_revision | tonumber), bw_rtts: ($bw_rtts | tonumber),
+                  bw_rtts: ($bw_rtts | tonumber),
+                  min_rtt_win_sec: ($min_rtt_win_sec | tonumber),
+                  probe_rtt_cwnd_gain_percent: ($probe_rtt_cwnd_gain_percent | tonumber),
+                  probe_bw_gain_percent: ($probe_bw_gain_percent | tonumber),
+                  probe_bw_drain_percent: ($probe_bw_drain_percent | tonumber),
                   feedback_entry_rtts: ($feedback_entry_rtts | tonumber),
                   feedback_exit_rtts: ($feedback_exit_rtts | tonumber),
                   min_samples: ($min_samples | tonumber),
+                  deadband_bps: ($deadband_bps | tonumber),
                   max_gain_percent: ($max_gain_percent | tonumber),
+                  probe_max_gain_percent: ($probe_max_gain_percent | tonumber),
+                  cwnd_max_gain_percent: ($cwnd_max_gain_percent | tonumber),
+                  rto_cooldown_rtts: ($rto_cooldown_rtts | tonumber),
+                  emergency_rtt_percent: ($emergency_rtt_percent | tonumber),
+                  emergency_loss_percent: ($emergency_loss_percent | tonumber),
                   lt_loss_thresh: ($lt_loss_thresh | tonumber),
                   lt_bw_max_rtts: ($lt_bw_max_rtts | tonumber),
                   fq_default_plimit: ($fq_default_plimit | tonumber),
@@ -471,16 +519,43 @@ jobs:
       - name: Publish release
         run: |
           set -euo pipefail
-          cat > build/release-notes.md <<EOF
-          Linux Aggressive Kernel ${UPSTREAM_KERNEL_VERSION} for amd64/x86_64 and arm64/aarch64.
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
 
-          - Stable Linux source: v${UPSTREAM_KERNEL_VERSION} from kernel.org, signature verified
-          - Packages: DEB and RPM
-          - Congestion control: BBRv1 with bounded Pixie ACK/loss compensation (${BUILD_SHA256:0:12})
-          - Maximum pacing/cwnd compensation: 1.5x
-          - Default qdisc: fq
-          - Kernel release suffix: -aggressive
-          EOF
+          version = os.environ["UPSTREAM_KERNEL_VERSION"]
+          build_short = os.environ["BUILD_SHA256"][:12]
+          notes = f"""## Linux Aggressive Kernel {version}
+
+          基于 kernel.org 官方稳定版 Linux `v{version}` 构建的高吞吐云 VPS 内核，提供 `amd64/x86_64` 与 `arm64/aarch64` 的 DEB / RPM 安装包。
+
+          ### 本版本核心特性
+
+          - **拥塞控制（BBRv1 + Pixie）**：
+            - `ProbeBW` 采用 `1.50x` 主动探测与 `0.625x` 纯队列排空：带宽上升期持续探测以加速起速，进入平台期后在 `1.5 * min_rtt` 自动退出防止卡死；检测到常驻排队时执行纯 `0.625x` 排空，纯随机丢包时提前退出保留吞吐。
+            - `PROBE_RTT` 窗口升级为 `max(0.5 * BDP, 4)`、周期 15 秒，消除周期性吞吐归零与尾部丢包 RTO。
+            - 缓存化 Q12 Pixie 丢包补偿（Cruise 上限 `1.50x` / Probe 上限 `1.75x`，0.5% 死区，热路径零除法），配套 RTO/崩塌冷却保护，并支持通过 `/sys/module/tcp_bbr/parameters/` 免重启热调参数。
+          - **队列调度（`sch_fq`）**：默认启用 `fq` 并提高高 BDP 默认上限（`limit=32768`、`flow_plimit=2000`、`buckets=4096`），避免隧道、WireGuard 或重传突发触发本地限流丢包。
+          - **云 VPS 数据面与观测**：内置 `nftables` Flowtable 快速转发、TPROXY 透明代理与策略路由、模块化 kTLS / WireGuard、内置 `INET_TCP_DIAG`（支持 `ss -tin` 查看完整 BBR 指标），统一采用 `PREEMPT_LAZY` + `HZ_250`。
+          - **编译与校验**：使用 Clang + ThinLTO（`LLVM=1`, `CONFIG_LTO_CLANG_THIN=y`）构建，上游源码经 kernel.org 维护者 GPG 签名校验。
+
+          ### 一键安装
+
+          ```bash
+          curl -fsSLO https://raw.githubusercontent.com/gamesofts/linux-aggressive-kernel/main/kernel.sh
+          bash kernel.sh
+          reboot
+          ```
+
+          ### 构建信息
+
+          - **上游源码**：Linux `v{version}`（kernel.org 签名校验通过）
+          - **内核后缀**：`-aggressive`
+          - **构建标识**：`{build_short}`
+          - **校验文件**：见附件 `SHA256SUMS` 与 `manifest.json`
+          """
+          Path("build/release-notes.md").write_text(notes.strip() + "\n", encoding="utf-8")
+          PY
 
           assets=(build/linux-aggressive-kernel-*.deb build/linux-aggressive-kernel-*.rpm build/manifest.json build/SHA256SUMS)
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
