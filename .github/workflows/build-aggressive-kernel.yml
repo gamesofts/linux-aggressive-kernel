@@ -521,17 +521,43 @@ jobs:
       - name: Publish release
         run: |
           set -euo pipefail
-          cat > build/release-notes.md <<EOF
-          Linux Aggressive Kernel ${UPSTREAM_KERNEL_VERSION} for amd64/x86_64 and arm64/aarch64.
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
 
-          - Stable Linux source: v${UPSTREAM_KERNEL_VERSION} from kernel.org, signature verified
-          - Toolchain: Clang + ThinLTO (LLVM=1, CONFIG_LTO_CLANG_THIN=y)
-          - Packages: DEB and RPM
-          - Congestion control: BBRv1 rev8 with 0.5*BDP PROBE_RTT (15s), growth-aware 1.50x/0.625x ProbeBW (fast ProbeBW ramp-up while bw grows, 1.5*min_rtt plateau guard, pure 0.625x standing-queue drain), cached Q12 Pixie loss compensation (1.50x Cruise / 1.75x Probe cap), RTO/collapse cooldown, and live `/sys/module/tcp_bbr/parameters/` knobs (${BUILD_SHA256:0:12})
-          - Default qdisc: fq (high-BDP tuned defaults: limit=32768, flow_plimit=2000, buckets=4096)
-          - Cloud VPS datapath: nftables Flowtable offload, TPROXY/policy routing, kTLS, WireGuard, built-in INET_TCP_DIAG (`ss -tin` BBR telemetry), PREEMPT_LAZY + HZ_250
-          - Kernel release suffix: -aggressive
-          EOF
+          version = os.environ["UPSTREAM_KERNEL_VERSION"]
+          build_short = os.environ["BUILD_SHA256"][:12]
+          notes = f"""## Linux Aggressive Kernel {version}
+
+          基于 kernel.org 官方稳定版 Linux `v{version}` 构建的高吞吐云 VPS 内核，提供 `amd64/x86_64` 与 `arm64/aarch64` 的 DEB / RPM 安装包。
+
+          ### 本版本核心特性
+
+          - **拥塞控制（BBRv1 rev8 + Pixie）**：
+            - `ProbeBW` 采用 `1.50x` 主动探测与 `0.625x` 纯队列排空：带宽上升期持续探测以加速起速，进入平台期后在 `1.5 * min_rtt` 自动退出防止卡死；检测到常驻排队时执行纯 `0.625x` 排空，纯随机丢包时提前退出保留吞吐。
+            - `PROBE_RTT` 窗口升级为 `max(0.5 * BDP, 4)`、周期 15 秒，消除周期性吞吐归零与尾部丢包 RTO。
+            - 缓存化 Q12 Pixie 丢包补偿（Cruise 上限 `1.50x` / Probe 上限 `1.75x`，0.5% 死区，热路径零除法），配套 RTO/崩塌冷却保护，并支持通过 `/sys/module/tcp_bbr/parameters/` 免重启热调参数。
+          - **队列调度（`sch_fq`）**：默认启用 `fq` 并提高高 BDP 默认上限（`limit=32768`、`flow_plimit=2000`、`buckets=4096`），避免隧道、WireGuard 或重传突发触发本地限流丢包。
+          - **云 VPS 数据面与观测**：内置 `nftables` Flowtable 快速转发、TPROXY 透明代理与策略路由、模块化 kTLS / WireGuard、内置 `INET_TCP_DIAG`（支持 `ss -tin` 查看完整 BBR 指标），统一采用 `PREEMPT_LAZY` + `HZ_250`。
+          - **编译与校验**：使用 Clang + ThinLTO（`LLVM=1`, `CONFIG_LTO_CLANG_THIN=y`）构建，上游源码经 kernel.org 维护者 GPG 签名校验。
+
+          ### 一键安装
+
+          ```bash
+          curl -fsSLO https://raw.githubusercontent.com/gamesofts/linux-aggressive-kernel/main/kernel.sh
+          bash kernel.sh
+          reboot
+          ```
+
+          ### 构建信息
+
+          - **上游源码**：Linux `v{version}`（kernel.org 签名校验通过）
+          - **内核后缀**：`-aggressive`
+          - **构建标识**：`{build_short}`
+          - **校验文件**：见附件 `SHA256SUMS` 与 `manifest.json`
+          """
+          Path("build/release-notes.md").write_text(notes.strip() + "\n", encoding="utf-8")
+          PY
 
           assets=(build/linux-aggressive-kernel-*.deb build/linux-aggressive-kernel-*.rpm build/manifest.json build/SHA256SUMS)
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then

@@ -216,6 +216,12 @@ assert "== kernel" not in workflow
 assert 'kernel_release="$(make -s -C build/linux LLVM=1 kernelrelease)"' in workflow
 assert 'kernel_release="${UPSTREAM_KERNEL_VERSION}${LOCALVERSION}"' not in workflow
 
+# Release notes contain Markdown code spans (e.g. `ss -tin`, `/sys/module/...`).
+# Never generate them with an unquoted shell heredoc where backticks execute commands.
+assert "cat > build/release-notes.md <<EOF" not in workflow
+assert "python3 - <<'PY'" in workflow
+assert 'Path("build/release-notes.md").write_text(' in workflow
+
 expected_sysctl = [
     "net.core.default_qdisc = fq",
     "net.ipv4.tcp_congestion_control = bbr",
