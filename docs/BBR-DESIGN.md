@@ -25,7 +25,7 @@ PROBE_RTT min_rtt window       = 15 seconds
 ```
 
 - **STARTUP**: lowers the significant-growth threshold from `1.25` to `1.125` while keeping three confirmation rounds. Pixie is **not** stacked on top of `bbr_high_gain (2.885x)`, avoiding `4.33x` cold-start queue explosions.
-- **ProbeBW**: probes at `1.50x` (staying in Probe while `bbr_max_bw` genuinely grows `> 6.25%` so reused HTTP/2 connections ramp rapidly, and exiting at `1.5 * min_rtt` once bandwidth plateaus for `>= 2` RTTs or at `8 * min_rtt` max so `rwnd`-capped flows never deadlock in Probe) and drains at `0.625x (5/8)` for up to 1 RTT, followed by six `1.0x` cruise RTTs.
+- **ProbeBW**: probes at `1.50x` (staying in Probe continuously while `bbr_max_bw` genuinely grows `> 6.25%` with no loss and no standing queue — BBRv2/v3 `ProbeBW:UP` style — so reused or early-exited connections ramp rapidly up to the `8 * min_rtt` ceiling instead of waiting for multiple 8-RTT cycles, while applying the `1.5 * min_rtt` short timeout and inflight exit immediately once bandwidth plateaus or a standing queue is detected) and drains at `0.625x (5/8)` for up to 1 RTT, followed by six `1.0x` cruise RTTs.
 - **PROBE_RTT**: borrows BBRv2/v3's `max(0.5 * raw_BDP, 4)` target window (without Pixie inflation on `cwnd` or `pacing_rate`) across a 15-second `min_rtt` window.
 
 ## Core loss-compensation formula and phase caps

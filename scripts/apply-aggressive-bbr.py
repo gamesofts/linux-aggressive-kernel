@@ -898,31 +898,35 @@ old_cycle_phase = '''\tif (bbr->pacing_gain > BBR_UNIT)
 '''
 new_cycle_phase = '''\tif (bbr->pacing_gain > BBR_UNIT) {
 \t\tu32 elapsed_us;
-\t\tbool probe_timed_out;
+\t\tbool probe_timed_out, probe_ramping;
 
 \t\tif (bbr->pixie_cooldown)
 \t\t\treturn is_full_length;
 \t\telapsed_us = tcp_stamp_us_delta(tp->delivered_mstamp,
 \t\t\t\t\t\tbbr->cycle_mstamp);
-\t\t/* Allow Probe to persist while bw is actively ramping up so
-\t\t * reused ProbeBW connections reach full speed quickly; once bw
-\t\t * plateaus for >= 2 RTTs, exit at 1.5 * min_rtt (or after a
-\t\t * hard 8 * min_rtt ceiling) so rwnd-/H2-capped flows never
-\t\t * deadlock in Probe until forcing burst loss.
+\t\tprobe_ramping = bbr_bw_recently_grew(bbr) &&
+\t\t\t\t!bbr_has_standing_queue(sk);
+\t\t/* Allow Probe to ramp continuously while bw is actively growing
+\t\t * without loss or standing queue (BBRv2/v3 ProbeBW:UP style) so
+\t\t * reused or early-exited ProbeBW flows reach full speed without
+\t\t * waiting for multiple 8-RTT cycles. Once bw plateaus for
+\t\t * >= 2 RTTs, exit at 1.5 * min_rtt (or after a hard 8 * min_rtt
+\t\t * ceiling) so rwnd-/H2-capped flows never deadlock in Probe.
 \t\t */
 \t\tprobe_timed_out =
 \t\t\t(bbr->min_rtt_us <= (U32_MAX >> 3) &&
 \t\t\t elapsed_us >= (bbr->min_rtt_us << 3)) ||
-\t\t\t(!bbr_bw_recently_grew(bbr) &&
+\t\t\t(!probe_ramping &&
 \t\t\t bbr->min_rtt_us <= (U32_MAX >> 1) &&
 \t\t\t elapsed_us >=
 \t\t\t bbr->min_rtt_us + (bbr->min_rtt_us >> 1));
 \t\treturn is_full_length &&
 \t\t\t(rs->losses ||  /* perhaps pacing_gain*BDP won't fit */
 \t\t\t probe_timed_out ||
-\t\t\t inflight >= bbr_inflight_raw(
+\t\t\t (!probe_ramping &&
+\t\t\t  inflight >= bbr_inflight_raw(
 \t\t\t\tsk, bw,
-\t\t\t\tbbr_effective_pacing_gain(sk, bbr->pacing_gain)));
+\t\t\t\tbbr_effective_pacing_gain(sk, bbr->pacing_gain))));
 \t}
 
 \t/* A pacing_gain < 1.0 tries to drain extra queue we added if bw
