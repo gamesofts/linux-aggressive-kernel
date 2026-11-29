@@ -63,7 +63,6 @@ for required in [
 
 for required in [
     "PROFILE_NAME=linux-aggressive-bbr-v1",
-    "BBR_TUNING_REVISION=8",
     "BBR_BW_RTTS=10",
     "BBR_MIN_RTT_WIN_SEC=15",
     "BBR_PROBE_RTT_CWND_GAIN_PERCENT=50",

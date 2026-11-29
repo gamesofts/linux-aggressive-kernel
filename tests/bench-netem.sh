@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Reproducible netns + veth + tc netem/tbf + iperf3 benchmark suite for
-# comparing stock BBRv1, rev5 aggressive BBR, and rev6 aggressive BBR + fq.
+# comparing stock BBRv1 and Linux Aggressive Kernel (BBR + Pixie + fq).
 #
 # Usage (as root on a host booted into the target kernel):
 #   sudo bash tests/bench-netem.sh [DURATION_SEC] [CONGESTION_CONTROL]

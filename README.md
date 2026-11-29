@@ -27,9 +27,9 @@
 
 ## 实测数据对比（200ms 延迟 · 100 Mbps 带宽）
 
-为了直观对比效果，我们在同一套隔离实验环境（QEMU + 三节点 `netns` + `tc tbf/netem` + `iperf3`）下，对比了**原版 Linux BBRv1**、两大流行魔改内核（**XanMod BBRv3** 与 **BBRplus**）以及 **Linux Aggressive Kernel（rev8）** 在 **200ms 往返延迟、100 Mbps 带宽**链路下不同随机丢包率的单线程实测表现：
+为了直观对比效果，我们在同一套隔离实验环境（QEMU + 三节点 `netns` + `tc tbf/netem` + `iperf3`）下，对比了**原版 Linux BBRv1**、两大流行魔改内核（**XanMod BBRv3** 与 **BBRplus**）以及 **Linux Aggressive Kernel** 在 **200ms 往返延迟、100 Mbps 带宽**链路下不同随机丢包率的单线程实测表现：
 
-| 丢包率 | 原版 Linux BBRv1 (`6.7.9`) | XanMod 魔改内核 (`7.3.6` BBRv3) | BBRplus 魔改内核 (`6.7.9`) | **Linux Aggressive Kernel (`7.3.6` rev8)** | 相比原版 BBRv1 |
+| 丢包率 | 原版 Linux BBRv1 (`6.7.9`) | XanMod 魔改内核 (`7.3.6` BBRv3) | BBRplus 魔改内核 (`6.7.9`) | **Linux Aggressive Kernel (`7.3.6`)** | 相比原版 BBRv1 |
 | :---: | :---: | :---: | :---: | :---: | :---: |
 | **0%** | 82.42 Mbps | 69.25 Mbps | 82.34 Mbps | **84.75 Mbps** | 持平略优（排队延迟更低） |
 | **2%** | 57.68 Mbps | 24.09 Mbps | 72.70 Mbps | **81.62 Mbps** | **1.4x** |
@@ -43,7 +43,7 @@
 
 #### 平均 RTT 与重传包数参考（同一组实测）
 
-| 丢包率 | 原版 BBRv1（RTT / 重传） | XanMod BBRv3（RTT / 重传） | BBRplus（RTT / 重传） | Aggressive rev8（RTT / 重传） |
+| 丢包率 | 原版 BBRv1（RTT / 重传） | XanMod BBRv3（RTT / 重传） | BBRplus（RTT / 重传） | Linux Aggressive Kernel（RTT / 重传） |
 | :---: | :---: | :---: | :---: | :---: |
 | **0%** | 493 ms / 0 | 249 ms / 0 | 469 ms / 0 | 331 ms / 0 |
 | **2%** | 217 ms / 1,491 | 205 ms / 650 | 395 ms / 1,830 | 321 ms / 2,075 |
@@ -55,7 +55,7 @@
 #### 测试环境与方法
 
 - **拓扑与链路**：`client <-> router <-> server` 独立三网络命名空间；路由器前向限速 `tbf rate 100mbit burst 128kb` 串联 `netem delay 100ms loss random X% limit 4200`（约 2.0 BDP 缓冲），反向延迟 `100ms`，合计基础 RTT 为 **200ms**。
-- **流量与统计**：`iperf3 -P 1 -t 15`（单线程 TCP，包含冷启动阶段），每档独立运行 3 次取中位数（`Aggressive rev8` 在 10% 档位因 1 次 JSON 输出异常取其余 2 次均值）。
+- **流量与统计**：`iperf3 -P 1 -t 15`（单线程 TCP，包含冷启动阶段），每档独立运行 3 次取中位数（`Linux Aggressive Kernel` 在 10% 档位因 1 次 JSON 输出异常取其余 2 次均值）。
 - **统一系统参数**：四个内核使用完全相同的 `fq` 队列与 sysctl 参数（64 MB 收发缓冲上限、`tcp_notsent_lowat=131072`、`tcp_slow_start_after_idle=0`、`tcp_ecn=0`、`tcp_no_metrics_save=1`）。
 - **自行复现**：仓库内置了自动化测试脚本 [`tests/bench-netem.sh`](tests/bench-netem.sh)，可在安装目标内核的 Linux 主机上以 root 身份直接运行复现。
 

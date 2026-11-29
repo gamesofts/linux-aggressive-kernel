@@ -67,7 +67,6 @@ jobs:
           source metadata/aggressive-bbr.env
 
           [[ "$PROFILE_NAME" == linux-aggressive-bbr-v1 ]]
-          [[ "$BBR_TUNING_REVISION" == 8 ]]
           [[ "$BBR_BW_RTTS" == 10 ]]
           [[ "$BBR_MIN_RTT_WIN_SEC" == 15 ]]
           [[ "$BBR_PROBE_RTT_CWND_GAIN_PERCENT" == 50 ]]
@@ -103,7 +102,7 @@ jobs:
           recipe_sha256=$(sha256sum "${recipe_files[@]}" | sha256sum | awk '{ print $1 }')
           build_sha256=$(
             printf '%s\n' \
-              "$BBR_TUNING_REVISION" "$BBR_BW_RTTS" \
+              "$BBR_BW_RTTS" \
               "$BBR_MIN_RTT_WIN_SEC" "$BBR_PROBE_RTT_CWND_GAIN_PERCENT" \
               "$BBR_PROBE_BW_GAIN_PERCENT" "$BBR_PROBE_BW_DRAIN_PERCENT" \
               "$BBR_PIXIE_FEEDBACK_ENTRY_RTTS" "$BBR_PIXIE_FEEDBACK_EXIT_RTTS" \
@@ -373,7 +372,6 @@ jobs:
             --arg built_source_sha256 "$BBR_TUNED_SOURCE_SHA256" \
             --arg fq_source_sha256 "$FQ_STOCK_SOURCE_SHA256" \
             --arg fq_built_source_sha256 "$FQ_TUNED_SOURCE_SHA256" \
-            --arg tuning_revision "$BBR_TUNING_REVISION" \
             --arg bw_rtts "$BBR_BW_RTTS" \
             --arg min_rtt_win_sec "$BBR_MIN_RTT_WIN_SEC" \
             --arg probe_rtt_cwnd_gain_percent "$BBR_PROBE_RTT_CWND_GAIN_PERCENT" \
@@ -412,7 +410,7 @@ jobs:
                 qdisc_source_file: "net/sched/sch_fq.c",
                 qdisc_source_sha256: $fq_source_sha256, qdisc_built_source_sha256: $fq_built_source_sha256,
                 tuning: {
-                  revision: ($tuning_revision | tonumber), bw_rtts: ($bw_rtts | tonumber),
+                  bw_rtts: ($bw_rtts | tonumber),
                   min_rtt_win_sec: ($min_rtt_win_sec | tonumber),
                   probe_rtt_cwnd_gain_percent: ($probe_rtt_cwnd_gain_percent | tonumber),
                   probe_bw_gain_percent: ($probe_bw_gain_percent | tonumber),
@@ -533,7 +531,7 @@ jobs:
 
           ### 本版本核心特性
 
-          - **拥塞控制（BBRv1 rev8 + Pixie）**：
+          - **拥塞控制（BBRv1 + Pixie）**：
             - `ProbeBW` 采用 `1.50x` 主动探测与 `0.625x` 纯队列排空：带宽上升期持续探测以加速起速，进入平台期后在 `1.5 * min_rtt` 自动退出防止卡死；检测到常驻排队时执行纯 `0.625x` 排空，纯随机丢包时提前退出保留吞吐。
             - `PROBE_RTT` 窗口升级为 `max(0.5 * BDP, 4)`、周期 15 秒，消除周期性吞吐归零与尾部丢包 RTO。
             - 缓存化 Q12 Pixie 丢包补偿（Cruise 上限 `1.50x` / Probe 上限 `1.75x`，0.5% 死区，热路径零除法），配套 RTO/崩塌冷却保护，并支持通过 `/sys/module/tcp_bbr/parameters/` 免重启热调参数。
