@@ -2,7 +2,7 @@
 
 [![Build Linux Aggressive Kernel](https://github.com/gamesofts/linux-aggressive-kernel/actions/workflows/build-aggressive-kernel.yml/badge.svg)](https://github.com/gamesofts/linux-aggressive-kernel/actions/workflows/build-aggressive-kernel.yml)
 
-**Linux Aggressive Kernel** 是一个专为**高延迟、丢包、跨境线路云服务器（VPS）**打造的实验性 Linux 内核。
+**Linux Aggressive Kernel** 是一个专为 **高延迟、丢包、跨境线路云服务器（VPS）** 打造的实验性 Linux 内核。
 
 它基于最新官方稳定版 Linux（kernel.org 签名校验）与原版 **BBRv1** 深度调优，目标很单纯：**在晚高峰丢包严重、跨国延迟动辄 200ms 的链路下，依然把可用带宽稳稳跑出来，同时避免断流和卡死。**
 
