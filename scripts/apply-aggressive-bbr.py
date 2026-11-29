@@ -1059,7 +1059,7 @@ if provenance_path:
     )
 
 print(
-    "Applied aggressive BBRv1 tuning (rev8): 0.5*BDP PROBE_RTT (15s), "
+    "Applied aggressive BBRv1 tuning: 0.5*BDP PROBE_RTT (15s), "
     "12.5% STARTUP growth, growth-aware 1.50x/0.625x ProbeBW with pure standing-queue "
     "drain, RTO/collapse Pixie cooldown, emergency guards, and runtime module_param knobs."
 )

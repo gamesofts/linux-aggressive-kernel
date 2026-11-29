@@ -1,4 +1,4 @@
-# BBRv1 aggressive probing + Pixie loss-compensation design (rev8)
+# BBRv1 aggressive probing + Pixie loss-compensation design
 
 ## Goal
 

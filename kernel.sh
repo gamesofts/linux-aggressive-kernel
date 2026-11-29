@@ -276,7 +276,7 @@ algorithm = manifest.get("algorithm", {})
 if algorithm.get("name") != "bbr" or algorithm.get("source") != "linux-mainline" or algorithm.get("source_file") != "net/ipv4/tcp_bbr.c":
     raise SystemExit("Unexpected congestion-control source metadata")
 expected_tuning = {
-    "revision": 8, "bw_rtts": 10, "min_rtt_win_sec": 15,
+    "bw_rtts": 10, "min_rtt_win_sec": 15,
     "probe_rtt_cwnd_gain_percent": 50, "probe_bw_gain_percent": 150,
     "probe_bw_drain_percent": 62, "feedback_entry_rtts": 1,
     "feedback_exit_rtts": 4, "min_samples": 32, "deadband_bps": 50,
@@ -287,7 +287,8 @@ expected_tuning = {
     "fq_default_plimit": 32768, "fq_default_flow_plimit": 2000,
     "fq_default_buckets": 4096,
 }
-if algorithm.get("tuning") != expected_tuning:
+tuning = algorithm.get("tuning")
+if not isinstance(tuning, dict) or any(tuning.get(k) != v for k, v in expected_tuning.items()):
     raise SystemExit("Unsupported BBRv1 Pixie tuning")
 for field in ["source_sha256", "built_source_sha256", "linux_source_sha256", "recipe_sha256", "build_sha256"]:
     if not re.fullmatch(r"[0-9a-f]{64}", algorithm.get(field, "")):

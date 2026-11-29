@@ -363,4 +363,4 @@ if python3 "$repo_root/scripts/apply-aggressive-bbr.py" "$source_file" \
   exit 1
 fi
 
-printf 'BBRv1 aggressive probing + Pixie transformation (rev8): ok\n'
+printf 'BBRv1 aggressive probing + Pixie transformation: ok\n'
