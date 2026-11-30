@@ -12,16 +12,20 @@ fingerprint="0123456789ABCDEF0123456789ABCDEF01234567"
 cat > "$tmp_dir/bin/curl" <<'MOCK'
 #!/usr/bin/env bash
 output_file=""
+url=""
 while (($#)); do
 	if [[ "$1" == --output ]]; then
 		output_file="$2"
 		shift 2
 	else
+		url="$1"
 		shift
 	fi
 done
 if [[ -n "$output_file" ]]; then
 	printf 'mock kernel source or signature\n' > "$output_file"
+elif [[ "${MOCK_STALE_PRIMARY:-0}" == 1 && "$url" == */sha256sums.asc ]]; then
+	printf '%s  linux-7.1.tar.xz\n' "$MOCK_SOURCE_SHA256"
 else
 	printf '%s  linux-7.2.tar.xz\n' "$MOCK_SOURCE_SHA256"
 fi
@@ -56,6 +60,11 @@ output="$(PATH="$tmp_dir/bin:$PATH" bash "$repo_root/scripts/resolve-linux-sourc
 grep -qx 'LINUX_SOURCE_FILENAME=linux-7.2.tar.xz' <<< "$output"
 grep -qx "LINUX_SOURCE_SHA256=$checksum" <<< "$output"
 grep -qx 'LINUX_SOURCE_CHECKSUMS_URL=https://cdn.kernel.org/pub/linux/kernel/v7.x/sha256sums.asc' <<< "$output"
+
+stale_output="$(MOCK_STALE_PRIMARY=1 PATH="$tmp_dir/bin:$PATH" bash "$repo_root/scripts/resolve-linux-source.sh" 7.2)"
+grep -qx 'LINUX_SOURCE_FILENAME=linux-7.2.tar.xz' <<< "$stale_output"
+grep -qx "LINUX_SOURCE_SHA256=$checksum" <<< "$stale_output"
+grep -qx 'LINUX_SOURCE_CHECKSUMS_URL=https://cdn.kernel.org/pub/linux/kernel/v7.x/sha256sums.asc' <<< "$stale_output"
 
 PATH="$tmp_dir/bin:$PATH" bash "$repo_root/scripts/fetch-verified-linux.sh" \
 	7.2 "$tmp_dir/linux-7.2.tar.xz" "$tmp_dir/provenance.env" >/dev/null
