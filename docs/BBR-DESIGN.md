@@ -95,7 +95,7 @@ Runtime `tc qdisc change` overrides continue to work normally.
 
 ## Source, toolchain, and build model
 
-The project tracks the latest kernel.org stable release and verifies the downloaded tarball against a kernel.org maintainer signature. `scripts/apply-aggressive-bbr.py` transforms `net/ipv4/tcp_bbr.c` and `scripts/apply-fq-tuning.py` transforms `net/sched/sch_fq.c`, rejecting unexpected source layouts.
+The project tracks the latest kernel.org stable release and verifies the downloaded tarball against kernel.org SHA-256 checksums. `scripts/apply-aggressive-bbr.py` transforms `net/ipv4/tcp_bbr.c` and `scripts/apply-fq-tuning.py` transforms `net/sched/sch_fq.c`, rejecting unexpected source layouts.
 
 Release kernels are built on amd64 and arm64 with **Clang + ThinLTO (`LLVM=1`, `CONFIG_LTO_CLANG_THIN=y`)**, `CONFIG_PREEMPT_LAZY=y` + `CONFIG_PREEMPT_DYNAMIC=y`, `CONFIG_HZ_250=y`, built-in `CONFIG_INET_DIAG` / `CONFIG_INET_TCP_DIAG` / `CONFIG_INET_UDP_DIAG`, Netfilter Flowtable offload, TPROXY/policy routing, kTLS, WireGuard, hardware crypto acceleration, and trimmed cloud VPS drivers. CI also compiles `tcp_bbr.o` and `sch_fq.o` with GCC to enforce dual-compiler cleanliness.
 

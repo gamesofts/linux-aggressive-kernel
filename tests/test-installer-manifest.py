@@ -8,7 +8,6 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 digest = "0" * 64
-fingerprint = "A" * 40
 tuning = {
     "bw_rtts": 10,
     "min_rtt_win_sec": 15,
@@ -77,7 +76,6 @@ for installer_name in ("kernel.sh", "kernel-jsdelivr.sh"):
                 "linux_source_sha256": digest,
                 "recipe_sha256": digest,
                 "build_sha256": digest,
-                "linux_signing_fingerprint": fingerprint,
             },
             "assets": {
                 "amd64": {

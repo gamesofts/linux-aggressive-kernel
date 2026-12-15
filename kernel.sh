@@ -293,8 +293,6 @@ if not isinstance(tuning, dict) or any(tuning.get(k) != v for k, v in expected_t
 for field in ["source_sha256", "built_source_sha256", "linux_source_sha256", "recipe_sha256", "build_sha256"]:
     if not re.fullmatch(r"[0-9a-f]{64}", algorithm.get(field, "")):
         raise SystemExit(f"Invalid algorithm {field}")
-if not re.fullmatch(r"[0-9A-F]{40}", algorithm.get("linux_signing_fingerprint", "")):
-    raise SystemExit("Invalid Linux source signing fingerprint")
 kernel = manifest.get("kernel", {})
 upstream_version = kernel.get("upstream_version", "")
 kernel_release = kernel.get("release", "")
